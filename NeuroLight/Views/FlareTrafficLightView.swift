@@ -174,12 +174,14 @@ struct FlareTrafficLightView: View {
                     .frame(width: 10, height: 10)
                     .shadow(color: flare.color.tint.opacity(0.85), radius: 5)
 
-                Text("Active Flare: ")
-                    .font(.system(size: 13, weight: .medium))
-                    .foregroundStyle(theme.textSecondary)
-                + Text(flare.color.rawValue.uppercased())
-                    .font(.system(size: 13, weight: .heavy))
-                    .foregroundStyle(flare.color.tint)
+                HStack(spacing: 0) {
+                    Text("Active Flare: ")
+                        .font(.system(size: 13, weight: .medium))
+                        .foregroundStyle(theme.textSecondary)
+                    Text(flare.color.rawValue.uppercased())
+                        .font(.system(size: 13, weight: .heavy))
+                        .foregroundStyle(flare.color.tint)
+                }
 
                 if !flare.reassurances.isEmpty {
                     Text("· ❤️ \(flare.reassurances.count)")
