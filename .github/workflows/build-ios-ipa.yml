@@ -35,6 +35,8 @@ jobs:
             -configuration Debug \
             -sdk iphoneos \
             -destination 'generic/platform=iOS' \
+            ENABLE_DEBUG_DYLIB=NO \
+            ENABLE_PREVIEWS=NO \
             CODE_SIGNING_ALLOWED=NO \
             CODE_SIGNING_REQUIRED=NO \
             CODE_SIGN_IDENTITY="" \
@@ -44,10 +46,13 @@ jobs:
 
       - name: Package Flare.ipa
         run: |
+          rm -rf build/Payload
           mkdir -p build/Payload
           cp -R build/out/NeuroLight.app build/Payload/
+          rm -rf build/Payload/NeuroLight.app/_CodeSignature
           (cd build && zip -qr Flare.ipa Payload)
           ls -lh build/Flare.ipa
+          unzip -l build/Flare.ipa
 
       - name: Upload Flare.ipa artifact
         uses: actions/upload-artifact@v4
