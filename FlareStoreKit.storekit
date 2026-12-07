@@ -1,0 +1,88 @@
+{
+  "identifier" : "A4F1C390-8E22-4B7A-9C11-5B4A9E2F1001",
+  "nonRenewingSubscriptions" : [
+
+  ],
+  "products" : [
+
+  ],
+  "settings" : {
+    "_applicationInternalID" : "6700000001",
+    "_developerTeamID" : "B78VW7RV24",
+    "_failTransactionsEnabled" : false,
+    "_locale" : "en_GB",
+    "_storefront" : "GBR",
+    "_storeKitErrors" : [
+
+    ]
+  },
+  "subscriptionGroups" : [
+    {
+      "id" : "F1A2E300",
+      "localizations" : [
+        {
+          "description" : "Unlock unlimited Support Circle contacts, Pattern Insights, Therapist export, Sensory Themes, Chime Packs, Cloud Sync & Smart Automations.",
+          "displayName" : "Flare Plus",
+          "locale" : "en_GB"
+        }
+      ],
+      "name" : "Flare Plus",
+      "subscriptions" : [
+        {
+          "adHocOffers" : [
+
+          ],
+          "codeOffers" : [
+
+          ],
+          "displayPrice" : "2.99",
+          "familyShareable" : true,
+          "groupNumber" : 1,
+          "internalID" : "F1A2E301",
+          "introductoryOffer" : null,
+          "localizations" : [
+            {
+              "description" : "Full Flare Plus access, billed monthly. Cancel anytime.",
+              "displayName" : "Flare Plus Monthly",
+              "locale" : "en_GB"
+            }
+          ],
+          "productID" : "com.p3psie.flare.plus.monthly",
+          "recurringSubscriptionPeriod" : "P1M",
+          "referenceName" : "Flare Plus Monthly",
+          "subscriptionGroupID" : "F1A2E300",
+          "type" : "RecurringSubscription"
+        },
+        {
+          "adHocOffers" : [
+
+          ],
+          "codeOffers" : [
+
+          ],
+          "displayPrice" : "24.99",
+          "familyShareable" : true,
+          "groupNumber" : 1,
+          "internalID" : "F1A2E302",
+          "introductoryOffer" : null,
+          "localizations" : [
+            {
+              "description" : "Full Flare Plus access, billed annually (Save 30%). Cancel anytime.",
+              "displayName" : "Flare Plus Annual",
+              "locale" : "en_GB"
+            }
+          ],
+          "productID" : "com.p3psie.flare.plus.annual",
+          "recurringSubscriptionPeriod" : "P1Y",
+          "referenceName" : "Flare Plus Annual",
+          "subscriptionGroupID" : "F1A2E300",
+          "type" : "RecurringSubscription"
+        }
+      ]
+    }
+  ],
+  "version" : {
+    "major" : 3,
+    "minor" : 0
+  }
+}

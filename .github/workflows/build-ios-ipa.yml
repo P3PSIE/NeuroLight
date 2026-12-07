@@ -1,0 +1,57 @@
+name: Build Unsigned Flare iOS IPA
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main ]
+    paths:
+      - 'NeuroLight/**'
+      - 'NeuroLight.xcodeproj/**'
+      - 'Flare-Info.plist'
+      - 'NeuroLight.entitlements'
+      - '.github/workflows/build-ios-ipa.yml'
+
+jobs:
+  build-ipa:
+    runs-on: macos-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Select newest available Xcode
+        run: |
+          ls -d /Applications/Xcode*.app || true
+          NEWEST_XCODE=$(ls -d /Applications/Xcode*.app | sort -V | tail -n 1)
+          echo "Selecting: $NEWEST_XCODE"
+          sudo xcode-select -s "$NEWEST_XCODE/Contents/Developer"
+          xcodebuild -version
+
+      - name: Build unsigned Debug .app for LiveContainer
+        run: |
+          set -o pipefail
+          xcodebuild \
+            -project NeuroLight.xcodeproj \
+            -scheme NeuroLight \
+            -configuration Debug \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            DEVELOPMENT_TEAM="" \
+            CONFIGURATION_BUILD_DIR="$PWD/build/out" \
+            build
+
+      - name: Package Flare.ipa
+        run: |
+          mkdir -p build/Payload
+          cp -R build/out/NeuroLight.app build/Payload/
+          (cd build && zip -qr Flare.ipa Payload)
+          ls -lh build/Flare.ipa
+
+      - name: Upload Flare.ipa artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Flare-iOS-IPA
+          path: build/Flare.ipa
+          retention-days: 14
