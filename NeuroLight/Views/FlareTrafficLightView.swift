@@ -1,6 +1,6 @@
 //
 //  FlareTrafficLightView.swift
-//  Flare (Native iOS) — Primary 3-State Traffic Light Check-In Screen
+//  Flare (Native iOS) — Web-Matched Obsidian & Radiant Glow Traffic Light Hero View
 //
 
 import SwiftUI
@@ -16,6 +16,8 @@ struct FlareTrafficLightView: View {
     let onOpenSettings: () -> Void
     let onSwitchToCaregiver: () -> Void
 
+    @State private var showGuide = false
+
     private var theme: FlareSensoryTheme {
         store.activeTheme(isPlus: subs.isPlus)
     }
@@ -25,110 +27,138 @@ struct FlareTrafficLightView: View {
             theme.background.ignoresSafeArea()
 
             VStack(spacing: 0) {
+                // Web-Matched App Header
                 headerBar
-                    .padding(.horizontal, 18)
-                    .padding(.top, 10)
-                    .padding(.bottom, 12)
+                    .padding(.horizontal, 16)
+                    .padding(.top, 8)
+                    .padding(.bottom, 10)
 
-                ScrollView(showsIndicators: false) {
-                    VStack(spacing: 18) {
-                        if let active = store.activeSentFlare {
-                            activeSentBanner(active)
-                        }
-
-                        VStack(spacing: 6) {
-                            Text("How are you right now?")
-                                .font(.system(size: 26, weight: .bold, design: .rounded))
-                                .foregroundStyle(theme.textPrimary)
-                            Text("Tap a light to check in or let your circle know.")
-                                .font(.system(size: 14, weight: .medium, design: .rounded))
-                                .foregroundStyle(theme.textSecondary)
-                                .multilineTextAlignment(.center)
-                        }
-                        .padding(.top, 4)
-
-                        VStack(spacing: 16) {
-                            ForEach(FlareColor.allCases) { color in
-                                trafficLightButton(color)
-                            }
-                        }
-                        .padding(.top, 4)
-
-                        modeSwitchCard
-                            .padding(.top, 6)
-                    }
-                    .padding(.horizontal, 18)
-                    .padding(.bottom, 32)
+                // Active Flare Banner (if active sent flare exists)
+                if let active = store.activeSentFlare {
+                    activeSentBanner(active)
+                        .padding(.horizontal, 16)
+                        .padding(.bottom, 10)
                 }
+
+                // Centered Hero Traffic Light Housing (Exact Web Layout)
+                Spacer(minLength: 6)
+
+                VStack(spacing: 16) {
+                    ForEach(FlareColor.allCases) { color in
+                        webTrafficLightCard(color)
+                    }
+                }
+                .frame(maxWidth: 336)
+                .padding(.horizontal, 20)
+
+                // Subtle Switch to Carer Board Link (Exact Web Style)
+                Button {
+                    FlareAudioService.shared.playTap(soundEnabled: store.settings.soundEnabled, hapticsEnabled: store.settings.hapticsEnabled)
+                    onSwitchToCaregiver()
+                } label: {
+                    HStack(spacing: 6) {
+                        if store.activeIncomingFlare != nil {
+                            Circle()
+                                .fill(Color(hex: "#EF4444"))
+                                .frame(width: 8, height: 8)
+                                .shadow(color: Color(hex: "#EF4444").opacity(0.8), radius: 5)
+                        }
+                        Text(store.activeIncomingFlare != nil ? "Live Flare on Carer Board →" : "Switch to Carer Board →")
+                            .font(.system(size: 13, weight: .semibold))
+                            .foregroundStyle(store.activeIncomingFlare != nil ? Color(hex: "#EF4444") : theme.textSecondary)
+                    }
+                    .padding(.vertical, 10)
+                    .padding(.horizontal, 14)
+                }
+                .buttonStyle(.plain)
+                .padding(.top, 14)
+
+                Spacer(minLength: 8)
+
+                // Bottom Legend Footer (Exact Web Legend Row)
+                HStack(spacing: 20) {
+                    legendItem(color: .green, label: "Stable")
+                    legendItem(color: .orange, label: "Struggling")
+                    legendItem(color: .red, label: "Overwhelmed")
+                }
+                .padding(.vertical, 10)
+                .padding(.bottom, 4)
             }
+        }
+        .sheet(isPresented: $showGuide) {
+            FlareGuideSheet(theme: theme) { showGuide = false }
+                .preferredColorScheme(theme.colorScheme)
         }
     }
 
     private var headerBar: some View {
-        HStack(spacing: 10) {
-            HStack(spacing: 8) {
-                Text(store.profile.avatarEmoji)
-                    .font(.system(size: 24))
-                    .frame(width: 38, height: 38)
-                    .background(theme.card)
-                    .clipShape(Circle())
-                    .overlay(Circle().stroke(theme.border, lineWidth: 1))
-
-                VStack(alignment: .leading, spacing: 1) {
-                    HStack(spacing: 6) {
-                        Text("Flare")
-                            .font(.system(size: 20, weight: .bold, design: .rounded))
-                            .foregroundStyle(theme.textPrimary)
-                        if subs.isPlus {
-                            Text("PLUS")
-                                .font(.system(size: 10, weight: .heavy, design: .rounded))
-                                .foregroundStyle(.white)
-                                .padding(.horizontal, 6)
-                                .padding(.vertical, 2)
-                                .background(theme.accent)
-                                .clipShape(Capsule())
-                        }
-                    }
-                    Text(store.profile.name.isEmpty ? "Tap to express" : store.profile.name)
-                        .font(.system(size: 12, weight: .medium, design: .rounded))
-                        .foregroundStyle(theme.textSecondary)
-                        .lineLimit(1)
-                }
-            }
+        HStack(spacing: 8) {
+            FlareWordmark(isPlus: subs.isPlus)
 
             Spacer()
 
-            headerIconButton(systemName: "person.2.fill", badge: store.contacts.count > 0 ? "\(store.contacts.count)" : nil, action: onOpenPairing)
-            headerIconButton(systemName: "chart.bar.doc.horizontal", badge: nil, action: onOpenHistory)
-            headerIconButton(systemName: "gearshape.fill", badge: nil, action: onOpenSettings)
-        }
-    }
+            // ❓ Guide button
+            webIconButton(emoji: "❓", action: { showGuide = true })
 
-    private func headerIconButton(systemName: String, badge: String?, action: @escaping () -> Void) -> some View {
-        Button {
-            FlareAudioService.shared.playTap(soundEnabled: store.settings.soundEnabled, hapticsEnabled: store.settings.hapticsEnabled)
-            action()
-        } label: {
-            ZStack(alignment: .topTrailing) {
-                Image(systemName: systemName)
-                    .font(.system(size: 16, weight: .semibold))
-                    .foregroundStyle(theme.textPrimary)
+            // Circular Profile Avatar button (opens Settings)
+            Button {
+                FlareAudioService.shared.playTap(soundEnabled: store.settings.soundEnabled, hapticsEnabled: store.settings.hapticsEnabled)
+                onOpenSettings()
+            } label: {
+                Text(store.profile.avatarEmoji)
+                    .font(.system(size: 20))
                     .frame(width: 40, height: 40)
                     .background(theme.card)
                     .clipShape(Circle())
                     .overlay(Circle().stroke(theme.border, lineWidth: 1))
+            }
+            .buttonStyle(.plain)
 
-                if let badge {
-                    Text(badge)
-                        .font(.system(size: 10, weight: .bold, design: .rounded))
-                        .foregroundStyle(.white)
-                        .padding(.horizontal, 5)
-                        .padding(.vertical, 1)
-                        .background(theme.accent)
+            // + Link Pill OR Contacts Icon w/ Orange Badge
+            if store.contacts.isEmpty {
+                Button {
+                    FlareAudioService.shared.playTap(soundEnabled: store.settings.soundEnabled, hapticsEnabled: store.settings.hapticsEnabled)
+                    onOpenPairing()
+                } label: {
+                    Text("+ Link")
+                        .font(.system(size: 13, weight: .bold))
+                        .foregroundStyle(Color(hex: "#60A5FA"))
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 8)
+                        .background(Color(hex: "#3B82F6").opacity(0.15))
                         .clipShape(Capsule())
-                        .offset(x: 4, y: -3)
+                        .overlay(Capsule().stroke(Color(hex: "#3B82F6").opacity(0.4), lineWidth: 1))
+                }
+                .buttonStyle(.plain)
+            } else {
+                ZStack(alignment: .topTrailing) {
+                    webIconButton(emoji: "👥", action: onOpenPairing)
+                    Text("\(store.contacts.count)")
+                        .font(.system(size: 10, weight: .heavy))
+                        .foregroundStyle(.white)
+                        .frame(width: 18, height: 18)
+                        .background(Color(hex: "#F97316"))
+                        .clipShape(Circle())
+                        .offset(x: 3, y: -3)
                 }
             }
+
+            webIconButton(emoji: "📜", action: onOpenHistory)
+            webIconButton(emoji: "⚙️", action: onOpenSettings)
+        }
+    }
+
+    private func webIconButton(emoji: String, action: @escaping () -> Void) -> some View {
+        Button {
+            FlareAudioService.shared.playTap(soundEnabled: store.settings.soundEnabled, hapticsEnabled: store.settings.hapticsEnabled)
+            action()
+        } label: {
+            Text(emoji)
+                .font(.system(size: 18))
+                .frame(width: 40, height: 40)
+                .background(theme.card)
+                .clipShape(Circle())
+                .overlay(Circle().stroke(theme.border, lineWidth: 1))
         }
         .buttonStyle(.plain)
     }
@@ -138,128 +168,94 @@ struct FlareTrafficLightView: View {
             FlareAudioService.shared.playTap(soundEnabled: store.settings.soundEnabled, hapticsEnabled: store.settings.hapticsEnabled)
             onOpenActiveBeacon()
         } label: {
-            HStack(spacing: 12) {
+            HStack(spacing: 10) {
                 Circle()
                     .fill(flare.color.tint)
-                    .frame(width: 12, height: 12)
-                    .shadow(color: flare.color.tint.opacity(0.8), radius: 6)
+                    .frame(width: 10, height: 10)
+                    .shadow(color: flare.color.tint.opacity(0.85), radius: 5)
 
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Active Flare: \(flare.color.displayName)")
-                        .font(.system(size: 14, weight: .bold, design: .rounded))
-                        .foregroundStyle(theme.textPrimary)
-                    Text(flare.reassurances.isEmpty ? "Listening for reassurances · Tap to view" : "❤️ \(flare.reassurances.count) reassurance(s) received · Tap to view")
-                        .font(.system(size: 12, weight: .medium, design: .rounded))
-                        .foregroundStyle(theme.textSecondary)
-                }
-                Spacer()
-                Image(systemName: "chevron.right")
-                    .font(.system(size: 13, weight: .bold))
+                Text("Active Flare: ")
+                    .font(.system(size: 13, weight: .medium))
                     .foregroundStyle(theme.textSecondary)
+                + Text(flare.color.rawValue.uppercased())
+                    .font(.system(size: 13, weight: .heavy))
+                    .foregroundStyle(flare.color.tint)
+
+                if !flare.reassurances.isEmpty {
+                    Text("· ❤️ \(flare.reassurances.count)")
+                        .font(.system(size: 12, weight: .bold))
+                        .foregroundStyle(theme.accent)
+                }
+
+                Spacer()
+
+                Text("View Status →")
+                    .font(.system(size: 12, weight: .bold))
+                    .foregroundStyle(theme.textPrimary)
             }
-            .padding(14)
-            .background(flare.color.tint.opacity(0.14))
-            .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-            .overlay(
-                RoundedRectangle(cornerRadius: 16, style: .continuous)
-                    .stroke(flare.color.tint.opacity(0.45), lineWidth: 1.5)
-            )
+            .padding(.horizontal, 14)
+            .padding(.vertical, 11)
+            .background(theme.card)
+            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(flare.color.tint.opacity(0.45), lineWidth: 1))
         }
         .buttonStyle(.plain)
     }
 
-    private func trafficLightButton(_ color: FlareColor) -> some View {
+    private func webTrafficLightCard(_ color: FlareColor) -> some View {
         Button {
             FlareAudioService.shared.playTap(soundEnabled: store.settings.soundEnabled, hapticsEnabled: store.settings.hapticsEnabled)
             onSelectColor(color)
         } label: {
-            HStack(spacing: 18) {
-                ZStack {
-                    Circle()
-                        .fill(color.tint.opacity(0.22))
-                        .frame(width: 72, height: 72)
-                    Circle()
-                        .fill(
-                            RadialGradient(
-                                colors: [color.tint.opacity(0.95), color.tint],
-                                center: .topLeading,
-                                startRadius: 6,
-                                endRadius: 34
-                            )
-                        )
-                        .frame(width: 54, height: 54)
-                        .shadow(color: color.tint.opacity(0.65), radius: 14, x: 0, y: 4)
-                }
+            ZStack {
+                // Base obsidian card
+                RoundedRectangle(cornerRadius: 20, style: .continuous)
+                    .fill(theme.card)
 
-                VStack(alignment: .leading, spacing: 4) {
+                // Exact web radial inner sensory glow (.tl-glow)
+                RadialGradient(
+                    colors: [color.tint.opacity(0.24), .clear],
+                    center: .center,
+                    startRadius: 4,
+                    endRadius: 150
+                )
+                .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+
+                VStack(spacing: 4) {
+                    Text(color.emoji)
+                        .font(.system(size: 46))
+                        .padding(.bottom, 2)
+
                     Text(color.displayName)
-                        .font(.system(size: 24, weight: .bold, design: .rounded))
-                        .foregroundStyle(theme.textPrimary)
+                        .font(.system(size: 22, weight: .heavy))
+                        .tracking(-0.3)
+                        .foregroundStyle(color.tint)
+
                     Text(color.subtext)
-                        .font(.system(size: 14, weight: .medium, design: .rounded))
+                        .font(.system(size: 13, weight: .medium))
                         .foregroundStyle(theme.textSecondary)
                 }
-
-                Spacer()
-
-                Image(systemName: "arrow.right.circle.fill")
-                    .font(.system(size: 24))
-                    .foregroundStyle(color.tint.opacity(0.85))
+                .padding(.vertical, 20)
+                .padding(.horizontal, 16)
             }
-            .padding(.horizontal, 18)
-            .padding(.vertical, 20)
             .frame(maxWidth: .infinity)
-            .background(theme.card)
-            .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
             .overlay(
-                RoundedRectangle(cornerRadius: 24, style: .continuous)
-                    .stroke(color.tint.opacity(theme == .highContrast ? 0.9 : 0.32), lineWidth: theme == .highContrast ? 2 : 1.5)
+                RoundedRectangle(cornerRadius: 20, style: .continuous)
+                    .stroke(color.tint.opacity(theme == .highContrast ? 0.9 : 0.42), lineWidth: 2)
             )
-            .shadow(color: color.tint.opacity(0.14), radius: 12, x: 0, y: 6)
+            .shadow(color: color.tint.opacity(0.30), radius: 18, x: 0, y: 8)
         }
         .buttonStyle(.plain)
     }
 
-    private var modeSwitchCard: some View {
-        Button {
-            FlareAudioService.shared.playTap(soundEnabled: store.settings.soundEnabled, hapticsEnabled: store.settings.hapticsEnabled)
-            onSwitchToCaregiver()
-        } label: {
-            HStack(spacing: 12) {
-                Image(systemName: "heart.text.square.fill")
-                    .font(.system(size: 20))
-                    .foregroundStyle(theme.accent)
-
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Carer & Supporter Board")
-                        .font(.system(size: 15, weight: .semibold, design: .rounded))
-                        .foregroundStyle(theme.textPrimary)
-                    Text(store.activeIncomingFlare != nil ? "Live flare incoming right now" : "Check in on your Support Circle")
-                        .font(.system(size: 12, weight: .medium, design: .rounded))
-                        .foregroundStyle(store.activeIncomingFlare != nil ? Color(hex: "#EF4444") : theme.textSecondary)
-                }
-
-                Spacer()
-
-                if store.activeIncomingFlare != nil {
-                    Text("LIVE")
-                        .font(.system(size: 10, weight: .heavy, design: .rounded))
-                        .foregroundStyle(.white)
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 3)
-                        .background(Color(hex: "#EF4444"))
-                        .clipShape(Capsule())
-                }
-
-                Image(systemName: "chevron.right")
-                    .font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(theme.textSecondary)
-            }
-            .padding(16)
-            .background(theme.card)
-            .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).stroke(theme.border, lineWidth: 1))
+    private func legendItem(color: FlareColor, label: String) -> some View {
+        HStack(spacing: 6) {
+            Circle()
+                .fill(color.tint)
+                .frame(width: 8, height: 8)
+            Text(label)
+                .font(.system(size: 12, weight: .medium))
+                .foregroundStyle(theme.textSecondary)
         }
-        .buttonStyle(.plain)
     }
 }

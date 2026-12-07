@@ -17,6 +17,8 @@ struct FlareSettingsView: View {
     @State private var backupStatus: String?
     @State private var isSyncingCloud = false
     @State private var copiedNFC: String?
+    @State private var showFeelingsEditor = false
+    @State private var showFactorsEditor = false
 
     private var theme: FlareSensoryTheme {
         store.activeTheme(isPlus: subs.isPlus)
@@ -55,6 +57,18 @@ struct FlareSettingsView: View {
                     }
                     .foregroundStyle(theme.accent)
                 }
+            }
+            .sheet(isPresented: $showFeelingsEditor) {
+                FlareFeelingsEditorSheet(store: store, subs: subs) {
+                    showFeelingsEditor = false
+                }
+                .preferredColorScheme(theme.colorScheme)
+            }
+            .sheet(isPresented: $showFactorsEditor) {
+                FlareFactorsEditorSheet(store: store, subs: subs) {
+                    showFactorsEditor = false
+                }
+                .preferredColorScheme(theme.colorScheme)
             }
         }
     }
@@ -248,14 +262,14 @@ struct FlareSettingsView: View {
 
     // MARK: - Custom Feelings & Factors
     private var customizationSection: some View {
-        settingsCard(title: "Custom Feelings & Factors") {
+        settingsCard(title: "Customize Feelings & Factors") {
             VStack(spacing: 10) {
-                NavigationLink {
-                    FlareCustomItemsManagerView(store: store, subs: subs, mode: .feelings, onOpenPlus: onOpenPlus)
+                Button {
+                    showFeelingsEditor = true
                 } label: {
                     HStack {
-                        Text("🫧 Manage Feelings (\(store.feelings.count))")
-                            .font(.system(size: 14, weight: .semibold, design: .rounded))
+                        Text("🫧 Edit & Manage Feelings (\(store.feelings.count))")
+                            .font(.system(size: 14, weight: .semibold))
                             .foregroundStyle(theme.textPrimary)
                         Spacer()
                         Image(systemName: "chevron.right").foregroundStyle(theme.textSecondary)
@@ -263,14 +277,16 @@ struct FlareSettingsView: View {
                     .padding(12)
                     .background(theme.background)
                     .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(theme.border, lineWidth: 1))
                 }
+                .buttonStyle(.plain)
 
-                NavigationLink {
-                    FlareCustomItemsManagerView(store: store, subs: subs, mode: .factors, onOpenPlus: onOpenPlus)
+                Button {
+                    showFactorsEditor = true
                 } label: {
                     HStack {
-                        Text("🎧 Manage Contributing Factors (\(store.factors.count))")
-                            .font(.system(size: 14, weight: .semibold, design: .rounded))
+                        Text("🎧 Edit & Manage Factors (\(store.factors.count))")
+                            .font(.system(size: 14, weight: .semibold))
                             .foregroundStyle(theme.textPrimary)
                         Spacer()
                         Image(systemName: "chevron.right").foregroundStyle(theme.textSecondary)
@@ -278,7 +294,9 @@ struct FlareSettingsView: View {
                     .padding(12)
                     .background(theme.background)
                     .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(theme.border, lineWidth: 1))
                 }
+                .buttonStyle(.plain)
             }
         }
     }
@@ -541,94 +559,5 @@ struct FlareSettingsView: View {
         } catch {
             backupStatus = "Restore failed: \(error.localizedDescription)"
         }
-    }
-}
-
-// MARK: - Sub-View for Managing Custom Feelings & Factors
-struct FlareCustomItemsManagerView: View {
-    enum Mode { case feelings, factors }
-
-    @ObservedObject var store: FlareStore
-    @ObservedObject var subs: FlareSubscriptionService
-    let mode: Mode
-    let onOpenPlus: () -> Void
-
-    @State private var emoji: String = "🫧"
-    @State private var label: String = ""
-    @State private var color: FlareColor = .orange
-    @State private var category: FlareFactorCategory = .sensory
-
-    var body: some View {
-        List {
-            Section(mode == .feelings ? "Add Custom Feeling" : "Add Custom Factor") {
-                if mode == .feelings {
-                    TextField("Emoji", text: $emoji)
-                }
-                TextField(mode == .feelings ? "Label (e.g. Masking)" : "Factor (e.g. Flickering lights)", text: $label)
-                Picker("Traffic Light", selection: $color) {
-                    ForEach(FlareColor.allCases) { c in
-                        Text("\(c.emoji) \(c.displayName)").tag(c)
-                    }
-                }
-                if mode == .factors {
-                    Picker("Category", selection: $category) {
-                        ForEach(FlareFactorCategory.allCases) { cat in
-                            Text("\(cat.icon) \(cat.title)").tag(cat)
-                        }
-                    }
-                }
-                Button(subs.isPlus ? "Add" : "Unlock Custom Items (Flare Plus)") {
-                    if !subs.isPlus {
-                        onOpenPlus()
-                    } else {
-                        if mode == .feelings {
-                            store.addFeeling(emoji: emoji, label: label, colors: [color])
-                        } else {
-                            store.addFactor(text: label, category: category, colors: [color])
-                        }
-                        label = ""
-                    }
-                }
-                .disabled(subs.isPlus && label.trimmingCharacters(in: .whitespaces).isEmpty)
-            }
-
-            Section(mode == .feelings ? "All Feelings" : "All Factors") {
-                if mode == .feelings {
-                    ForEach(store.feelings) { item in
-                        HStack {
-                            Text("\(item.emoji) \(item.label)")
-                            Spacer()
-                            if item.isCustom {
-                                Text("Custom").font(.caption).foregroundStyle(.secondary)
-                            }
-                        }
-                    }
-                    .onDelete { idxs in
-                        for i in idxs { store.deleteFeeling(id: store.feelings[i].id) }
-                    }
-                } else {
-                    ForEach(store.factors) { item in
-                        HStack {
-                            Text("\(item.category.icon) \(item.text)")
-                            Spacer()
-                            if item.isCustom {
-                                Text("Custom").font(.caption).foregroundStyle(.secondary)
-                            }
-                        }
-                    }
-                    .onDelete { idxs in
-                        for i in idxs { store.deleteFactor(id: store.factors[i].id) }
-                    }
-                }
-            }
-
-            Section {
-                Button("Reset to Defaults", role: .destructive) {
-                    if mode == .feelings { store.resetFeelings() }
-                    else { store.resetFactors() }
-                }
-            }
-        }
-        .navigationTitle(mode == .feelings ? "Feelings" : "Factors")
     }
 }

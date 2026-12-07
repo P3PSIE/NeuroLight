@@ -171,6 +171,17 @@ final class FlareStore: ObservableObject {
         persistFeelings()
     }
 
+    func updateFeeling(id: String, emoji: String, label: String, colors: [FlareColor]) {
+        let cleanEmoji = emoji.trimmingCharacters(in: .whitespacesAndNewlines)
+        let cleanLabel = label.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !cleanEmoji.isEmpty, !cleanLabel.isEmpty else { return }
+        guard let idx = feelings.firstIndex(where: { $0.id == id }) else { return }
+        feelings[idx].emoji = cleanEmoji
+        feelings[idx].label = cleanLabel
+        feelings[idx].associatedColors = colors.isEmpty ? [.orange] : colors
+        persistFeelings()
+    }
+
     func resetFeelings() {
         feelings = FlareFeeling.defaults
         persistFeelings()
@@ -192,6 +203,16 @@ final class FlareStore: ObservableObject {
 
     func deleteFactor(id: String) {
         factors.removeAll { $0.id == id }
+        persistFactors()
+    }
+
+    func updateFactor(id: String, text: String, category: FlareFactorCategory, colors: [FlareColor]) {
+        let clean = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !clean.isEmpty else { return }
+        guard let idx = factors.firstIndex(where: { $0.id == id }) else { return }
+        factors[idx].text = clean
+        factors[idx].category = category
+        factors[idx].associatedColors = colors.isEmpty ? [.orange, .red] : colors
         persistFactors()
     }
 

@@ -144,20 +144,10 @@ struct FlareRootView: View {
         }
         .sheet(isPresented: $showActiveBeacon) {
             if let active = store.activeSentFlare {
-                NavigationStack {
-                    ZStack {
-                        theme.background.ignoresSafeArea()
-                        FlareActiveBeaconView(flare: active, store: store, subs: subs) {
-                            showActiveBeacon = false
-                        }
-                    }
-                    .navigationTitle("Active Flare")
-                    .navigationBarTitleDisplayMode(.inline)
-                    .toolbar {
-                        ToolbarItem(placement: .topBarTrailing) {
-                            Button("Close") { showActiveBeacon = false }
-                                .foregroundStyle(theme.accent)
-                        }
+                ZStack {
+                    theme.background.ignoresSafeArea()
+                    FlareActiveBeaconView(flare: active, store: store, subs: subs) {
+                        showActiveBeacon = false
                     }
                 }
                 .preferredColorScheme(theme.colorScheme)

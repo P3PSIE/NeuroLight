@@ -1,6 +1,7 @@
 //
 //  FlareCheckInFlowView.swift
-//  Flare (Native iOS) — 3-Step Check-In (Feelings → Factors → Review & Send) + Active Beacon
+//  Flare (Native iOS) — Web-Matched 3-Step Check-In Flow (Feelings → Category Reasons → Send Preview) + Active Beacon
+//  Includes full in-place Emoji/Feelings & Factors editing (Customize, Edit any, Add custom, Delete, Reset).
 //
 
 import SwiftUI
@@ -14,23 +15,22 @@ struct FlareCheckInFlowView: View {
     let onOpenPlus: () -> Void
     let onDismiss: () -> Void
 
-    @State private var step: Int = 1 // 1 = Feelings, 2 = Factors, 3 = Review, 4 = Active Beacon
+    @State private var step: Int = 1 // 1 = Feelings, 2 = Reasons, 3 = Send Preview, 4 = Active Beacon
     @State private var selectedFeelingIDs: Set<String> = []
     @State private var selectedFactorIDs: Set<String> = []
+    @State private var activeCategory: FlareFactorCategory = .sensory
+    @State private var inlineCustomFactorText: String = ""
     @State private var customNote: String = ""
     @State private var selectedRecipientIDs: Set<String> = []
     @State private var isSending = false
     @State private var errorMessage: String?
     @State private var sentFlare: FlareRecord?
 
-    // Quick-add custom item modals (Plus)
-    @State private var showAddFeelingSheet = false
-    @State private var newFeelingEmoji = "🫧"
-    @State private var newFeelingLabel = ""
-
-    @State private var showAddFactorSheet = false
-    @State private var newFactorText = ""
-    @State private var newFactorCategory: FlareFactorCategory = .sensory
+    // In-place Customizers & Add/Edit Modals (Web Parity)
+    @State private var showAddFeelingForm = false
+    @State private var showFeelingsCustomizer = false
+    @State private var editingFeelingDirectly: FlareFeeling? = nil
+    @State private var showFactorsCustomizer = false
 
     private var theme: FlareSensoryTheme {
         store.activeTheme(isPlus: subs.isPlus)
@@ -41,8 +41,8 @@ struct FlareCheckInFlowView: View {
         return matching.isEmpty ? store.feelings : matching
     }
 
-    private var filteredFactors: [FlareFactor] {
-        store.factors.filter { $0.associatedColors.contains(color) }
+    private var categoryFactors: [FlareFactor] {
+        store.factors.filter { $0.category == activeCategory && $0.associatedColors.contains(color) }
     }
 
     private var selectedFeelings: [FlareFeeling] {
@@ -54,301 +54,482 @@ struct FlareCheckInFlowView: View {
     }
 
     var body: some View {
-        NavigationStack {
-            ZStack {
-                theme.background.ignoresSafeArea()
+        ZStack {
+            theme.background.ignoresSafeArea()
 
-                if step == 4, let active = sentFlare ?? store.activeSentFlare {
-                    FlareActiveBeaconView(
-                        flare: active,
-                        store: store,
-                        subs: subs,
-                        onClose: onDismiss
-                    )
-                } else {
-                    VStack(spacing: 0) {
-                        stepProgressHeader
+            if step == 4, let active = sentFlare ?? store.activeSentFlare {
+                FlareActiveBeaconView(
+                    flare: active,
+                    store: store,
+                    subs: subs,
+                    onClose: onDismiss
+                )
+            } else {
+                VStack(spacing: 0) {
+                    webFlowHeader
 
-                        ScrollView(showsIndicators: false) {
-                            Group {
-                                if step == 1 {
-                                    feelingsStepView
-                                } else if step == 2 {
-                                    factorsStepView
-                                } else {
-                                    reviewSendStepView
-                                }
+                    ScrollView(showsIndicators: false) {
+                        Group {
+                            if step == 1 {
+                                feelingsStepView
+                            } else if step == 2 {
+                                reasonsStepView
+                            } else {
+                                reviewSendStepView
                             }
-                            .padding(.horizontal, 18)
-                            .padding(.top, 12)
-                            .padding(.bottom, 28)
                         }
-
-                        bottomActionBar
+                        .padding(.horizontal, 16)
+                        .padding(.top, 6)
+                        .padding(.bottom, 24)
                     }
+
+                    webBottomActionBar
                 }
             }
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .topBarLeading) {
-                    Button(step == 1 || step == 4 ? "Close" : "Back") {
-                        FlareAudioService.shared.playTap(soundEnabled: store.settings.soundEnabled, hapticsEnabled: store.settings.hapticsEnabled)
-                        if step == 1 || step == 4 {
-                            onDismiss()
-                        } else {
-                            withAnimation(.easeInOut(duration: 0.2)) { step -= 1 }
-                        }
-                    }
+        }
+        .onAppear {
+            activeCategory = color == .green ? .physical : .sensory
+            selectedRecipientIDs = Set(store.contacts.map(\.id))
+        }
+        .sheet(isPresented: $showAddFeelingForm) {
+            FlareFeelingFormSheet(theme: theme, existing: nil, defaultColor: color) { emoji, label, colors in
+                store.addFeeling(emoji: emoji, label: label, colors: colors)
+                if let newlyAdded = store.feelings.first {
+                    selectedFeelingIDs.insert(newlyAdded.id)
+                }
+                showAddFeelingForm = false
+            }
+            .preferredColorScheme(theme.colorScheme)
+        }
+        .sheet(item: $editingFeelingDirectly) { item in
+            FlareFeelingFormSheet(theme: theme, existing: item, defaultColor: color) { emoji, label, colors in
+                store.updateFeeling(id: item.id, emoji: emoji, label: label, colors: colors)
+                editingFeelingDirectly = nil
+            }
+            .preferredColorScheme(theme.colorScheme)
+        }
+        .sheet(isPresented: $showFeelingsCustomizer) {
+            FlareFeelingsEditorSheet(store: store, subs: subs, initialFilterColor: color) {
+                showFeelingsCustomizer = false
+            }
+            .preferredColorScheme(theme.colorScheme)
+        }
+        .sheet(isPresented: $showFactorsCustomizer) {
+            FlareFactorsEditorSheet(store: store, subs: subs, initialCategory: activeCategory) {
+                showFactorsCustomizer = false
+            }
+            .preferredColorScheme(theme.colorScheme)
+        }
+    }
+
+    // MARK: - Web-Style Top View Header
+    private var webFlowHeader: some View {
+        HStack {
+            Button {
+                FlareAudioService.shared.playTap(soundEnabled: store.settings.soundEnabled, hapticsEnabled: store.settings.hapticsEnabled)
+                if step == 1 {
+                    onDismiss()
+                } else {
+                    withAnimation(.easeInOut(duration: 0.2)) { step -= 1 }
+                }
+            } label: {
+                Text("←")
+                    .font(.system(size: 19, weight: .bold))
                     .foregroundStyle(theme.textPrimary)
-                }
+                    .frame(width: 40, height: 40)
+                    .background(theme.card)
+                    .clipShape(Circle())
+                    .overlay(Circle().stroke(theme.border, lineWidth: 1))
+            }
+            .buttonStyle(.plain)
 
-                ToolbarItem(placement: .principal) {
-                    HStack(spacing: 6) {
-                        Circle()
-                            .fill(color.tint)
-                            .frame(width: 10, height: 10)
-                        Text(color.displayName)
-                            .font(.system(size: 16, weight: .bold, design: .rounded))
-                            .foregroundStyle(theme.textPrimary)
-                    }
-                }
-            }
-            .onAppear {
-                selectedRecipientIDs = Set(store.contacts.map(\.id))
-            }
-            .sheet(isPresented: $showAddFeelingSheet) {
-                addFeelingModal
-            }
-            .sheet(isPresented: $showAddFactorSheet) {
-                addFactorModal
-            }
-        }
-    }
+            Spacer()
 
-    private var stepProgressHeader: some View {
-        VStack(spacing: 8) {
-            HStack(spacing: 8) {
-                ForEach(1...3, id: \.self) { idx in
-                    Capsule()
-                        .fill(idx <= step ? color.tint : theme.border)
-                        .frame(height: 5)
-                }
-            }
-            .padding(.horizontal, 18)
-            .padding(.top, 8)
-
-            HStack {
-                Text(step == 1 ? "1 of 3 · How does it feel?" : step == 2 ? "2 of 3 · What's contributing?" : "3 of 3 · Review & Send")
-                    .font(.system(size: 13, weight: .semibold, design: .rounded))
-                    .foregroundStyle(theme.textSecondary)
-                Spacer()
+            VStack(spacing: 3) {
                 if step < 3 {
-                    Button("Skip to Send") {
-                        FlareAudioService.shared.playTap(soundEnabled: store.settings.soundEnabled, hapticsEnabled: store.settings.hapticsEnabled)
-                        withAnimation { step = 3 }
+                    HStack(spacing: 5) {
+                        Circle().fill(color.tint).frame(width: 7, height: 7)
+                        Text(color.displayName)
+                            .font(.system(size: 11, weight: .bold))
+                            .foregroundStyle(color.tint)
                     }
-                    .font(.system(size: 13, weight: .semibold, design: .rounded))
-                    .foregroundStyle(color.tint)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 3)
+                    .background(color.tint.opacity(0.14))
+                    .clipShape(Capsule())
+                }
+
+                Text(step == 1
+                     ? "How does it feel?"
+                     : step == 2
+                        ? (color == .green ? "What's Helping?" : "Contributing Factors")
+                        : "Ready to Send")
+                    .font(.system(size: 18, weight: .bold))
+                    .foregroundStyle(theme.textPrimary)
+
+                if step == 3 {
+                    Text("Review your flare summary")
+                        .font(.system(size: 12))
+                        .foregroundStyle(theme.textSecondary)
                 }
             }
-            .padding(.horizontal, 18)
-            .padding(.bottom, 6)
+
+            Spacer()
+
+            if step < 3 {
+                Button("Skip") {
+                    FlareAudioService.shared.playTap(soundEnabled: store.settings.soundEnabled, hapticsEnabled: store.settings.hapticsEnabled)
+                    withAnimation(.easeInOut(duration: 0.2)) { step += 1 }
+                }
+                .font(.system(size: 15, weight: .semibold))
+                .foregroundStyle(theme.textSecondary)
+                .frame(width: 44, alignment: .trailing)
+            } else {
+                Color.clear.frame(width: 40, height: 40)
+            }
         }
+        .padding(.horizontal, 16)
+        .padding(.top, 12)
+        .padding(.bottom, 10)
     }
 
-    // MARK: - Step 1: Feelings Grid
+    // MARK: - Step 1: Web Feelings Emoji Grid + In-Place Add & Customize
     private var feelingsStepView: some View {
         VStack(alignment: .leading, spacing: 14) {
-            HStack {
-                Text("Select any that fit (optional)")
-                    .font(.system(size: 14, weight: .medium, design: .rounded))
+            HStack(alignment: .center, spacing: 8) {
+                Text("Select feelings (long-press any card to edit)")
+                    .font(.system(size: 12, weight: .medium))
                     .foregroundStyle(theme.textSecondary)
                 Spacer()
                 Button {
-                    if subs.isPlus {
-                        showAddFeelingSheet = true
-                    } else {
-                        onOpenPlus()
-                    }
+                    FlareAudioService.shared.playTap(soundEnabled: store.settings.soundEnabled, hapticsEnabled: store.settings.hapticsEnabled)
+                    showFeelingsCustomizer = true
                 } label: {
-                    Label(subs.isPlus ? "Add Custom" : "Custom (Plus)", systemImage: "plus.circle.fill")
-                        .font(.system(size: 12, weight: .semibold, design: .rounded))
-                        .foregroundStyle(theme.accent)
+                    Text("⚙️ Customize")
+                        .font(.system(size: 12, weight: .bold))
+                        .foregroundStyle(Color(hex: "#60A5FA"))
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 5)
+                        .background(Color(hex: "#3B82F6").opacity(0.14))
+                        .clipShape(Capsule())
                 }
+                .buttonStyle(.plain)
             }
 
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: 102), spacing: 10)], spacing: 10) {
+            LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)], spacing: 10) {
                 ForEach(filteredFeelings) { feeling in
                     let isSelected = selectedFeelingIDs.contains(feeling.id)
                     Button {
                         FlareAudioService.shared.playTap(soundEnabled: store.settings.soundEnabled, hapticsEnabled: store.settings.hapticsEnabled)
-                        if isSelected {
-                            selectedFeelingIDs.remove(feeling.id)
-                        } else {
-                            selectedFeelingIDs.insert(feeling.id)
-                        }
+                        if isSelected { selectedFeelingIDs.remove(feeling.id) }
+                        else { selectedFeelingIDs.insert(feeling.id) }
                     } label: {
                         VStack(spacing: 6) {
                             Text(feeling.emoji)
                                 .font(.system(size: 32))
                             Text(feeling.label)
-                                .font(.system(size: 13, weight: .semibold, design: .rounded))
+                                .font(.system(size: 12, weight: .semibold))
                                 .foregroundStyle(theme.textPrimary)
                                 .lineLimit(2)
                                 .multilineTextAlignment(.center)
                         }
-                        .frame(maxWidth: .infinity, minHeight: 88)
+                        .frame(maxWidth: .infinity, minHeight: 92)
                         .padding(.horizontal, 6)
                         .padding(.vertical, 8)
-                        .background(isSelected ? color.tint.opacity(0.22) : theme.card)
+                        .background(isSelected ? color.tint.opacity(0.20) : theme.card)
                         .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
                         .overlay(
                             RoundedRectangle(cornerRadius: 16, style: .continuous)
                                 .stroke(isSelected ? color.tint : theme.border, lineWidth: isSelected ? 2 : 1)
                         )
+                        .shadow(color: isSelected ? color.tint.opacity(0.28) : .clear, radius: 10, y: 4)
+                    }
+                    .buttonStyle(.plain)
+                    .contextMenu {
+                        Button {
+                            editingFeelingDirectly = feeling
+                        } label: {
+                            Label("Edit Emoji / Label", systemImage: "pencil")
+                        }
+                        Button(role: .destructive) {
+                            selectedFeelingIDs.remove(feeling.id)
+                            store.deleteFeeling(id: feeling.id)
+                        } label: {
+                            Label("Delete Feeling", systemImage: "trash")
+                        }
+                    }
+                }
+
+                // Dashed "+ Add Feeling" card right inside the grid (Exact Web UX!)
+                Button {
+                    FlareAudioService.shared.playTap(soundEnabled: store.settings.soundEnabled, hapticsEnabled: store.settings.hapticsEnabled)
+                    showAddFeelingForm = true
+                } label: {
+                    VStack(spacing: 6) {
+                        Text("+")
+                            .font(.system(size: 30, weight: .light))
+                            .foregroundStyle(theme.textSecondary)
+                        Text("Add Feeling")
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundStyle(theme.textSecondary)
+                    }
+                    .frame(maxWidth: .infinity, minHeight: 92)
+                    .background(theme.card.opacity(0.55))
+                    .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 16, style: .continuous)
+                            .stroke(theme.border, style: StrokeStyle(lineWidth: 1.5, dash: [6, 4]))
+                    )
+                }
+                .buttonStyle(.plain)
+            }
+        }
+    }
+
+    // MARK: - Step 2: Web Category Tabs + Pill Grid + Inline "+ Add" Box
+    private var reasonsStepView: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            HStack(alignment: .center, spacing: 8) {
+                Text(color == .green
+                     ? "What is helping you feel stable right now?"
+                     : "What is contributing right now? (optional)")
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundStyle(theme.textSecondary)
+                Spacer()
+                Button {
+                    FlareAudioService.shared.playTap(soundEnabled: store.settings.soundEnabled, hapticsEnabled: store.settings.hapticsEnabled)
+                    showFactorsCustomizer = true
+                } label: {
+                    Text("⚙️ Customize")
+                        .font(.system(size: 12, weight: .bold))
+                        .foregroundStyle(Color(hex: "#60A5FA"))
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 5)
+                        .background(Color(hex: "#3B82F6").opacity(0.14))
+                        .clipShape(Capsule())
+                }
+                .buttonStyle(.plain)
+            }
+
+            // 4 Category Tabs (Exact Web Layout with per-category count badges!)
+            HStack(spacing: 6) {
+                ForEach(FlareFactorCategory.allCases) { cat in
+                    let isActive = activeCategory == cat
+                    let count = selectedFactors.filter { $0.category == cat }.count
+                    Button {
+                        FlareAudioService.shared.playTap(soundEnabled: store.settings.soundEnabled, hapticsEnabled: store.settings.hapticsEnabled)
+                        activeCategory = cat
+                    } label: {
+                        VStack(spacing: 3) {
+                            HStack(spacing: 3) {
+                                Text(cat.icon).font(.system(size: 14))
+                                if count > 0 {
+                                    Text("\(count)")
+                                        .font(.system(size: 10, weight: .heavy))
+                                        .foregroundStyle(.white)
+                                        .padding(.horizontal, 5)
+                                        .padding(.vertical, 1)
+                                        .background(color.tint)
+                                        .clipShape(Capsule())
+                                }
+                            }
+                            Text(cat.title)
+                                .font(.system(size: 11, weight: .bold))
+                                .foregroundStyle(isActive ? theme.textPrimary : theme.textSecondary)
+                                .lineLimit(1)
+                        }
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 9)
+                        .background(isActive ? color.tint.opacity(0.18) : theme.card)
+                        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                .stroke(isActive ? color.tint : theme.border, lineWidth: isActive ? 1.5 : 1)
+                        )
                     }
                     .buttonStyle(.plain)
                 }
             }
-        }
-    }
 
-    // MARK: - Step 2: Categorized Contributing Factors
-    private var factorsStepView: some View {
-        VStack(alignment: .leading, spacing: 18) {
-            HStack {
-                Text(color == .green ? "What's helping right now?" : "What's contributing? (optional)")
-                    .font(.system(size: 14, weight: .medium, design: .rounded))
-                    .foregroundStyle(theme.textSecondary)
-                Spacer()
-                Button {
-                    if subs.isPlus {
-                        showAddFactorSheet = true
-                    } else {
-                        onOpenPlus()
+            // Pill Grid for Active Category
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 138), spacing: 10)], spacing: 10) {
+                ForEach(categoryFactors) { factor in
+                    let isSelected = selectedFactorIDs.contains(factor.id)
+                    Button {
+                        FlareAudioService.shared.playTap(soundEnabled: store.settings.soundEnabled, hapticsEnabled: store.settings.hapticsEnabled)
+                        if isSelected { selectedFactorIDs.remove(factor.id) }
+                        else { selectedFactorIDs.insert(factor.id) }
+                    } label: {
+                        HStack(spacing: 6) {
+                            Text(isSelected ? "✓" : "+")
+                                .font(.system(size: 13, weight: .heavy))
+                                .foregroundStyle(isSelected ? .white : color.tint)
+                            Text(factor.text)
+                                .font(.system(size: 13, weight: .semibold))
+                                .foregroundStyle(isSelected ? .white : theme.textPrimary)
+                                .multilineTextAlignment(.leading)
+                            Spacer(minLength: 0)
+                        }
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 11)
+                        .background(isSelected ? color.tint : theme.card)
+                        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                                .stroke(isSelected ? color.tint : theme.border, lineWidth: 1)
+                        )
                     }
-                } label: {
-                    Label(subs.isPlus ? "Add Factor" : "Custom (Plus)", systemImage: "plus.circle.fill")
-                        .font(.system(size: 12, weight: .semibold, design: .rounded))
-                        .foregroundStyle(theme.accent)
+                    .buttonStyle(.plain)
                 }
             }
 
-            ForEach(FlareFactorCategory.allCases) { category in
-                let items = filteredFactors.filter { $0.category == category }
-                if !items.isEmpty {
-                    VStack(alignment: .leading, spacing: 10) {
-                        Text("\(category.icon) \(category.title)")
-                            .font(.system(size: 15, weight: .bold, design: .rounded))
-                            .foregroundStyle(theme.textPrimary)
+            // Inline Custom Factor Add Box (Exact Web UX!)
+            HStack(spacing: 8) {
+                TextField(
+                    color == .green
+                        ? "Add a positive factor to \(activeCategory.title.lowercased())..."
+                        : "Add a factor to \(activeCategory.title.lowercased())...",
+                    text: $inlineCustomFactorText
+                )
+                .padding(12)
+                .background(theme.card)
+                .foregroundStyle(theme.textPrimary)
+                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(theme.border, lineWidth: 1))
 
-                        LazyVGrid(columns: [GridItem(.adaptive(minimum: 140), spacing: 10)], spacing: 10) {
-                            ForEach(items) { factor in
-                                let isSelected = selectedFactorIDs.contains(factor.id)
-                                Button {
-                                    FlareAudioService.shared.playTap(soundEnabled: store.settings.soundEnabled, hapticsEnabled: store.settings.hapticsEnabled)
-                                    if isSelected {
-                                        selectedFactorIDs.remove(factor.id)
-                                    } else {
-                                        selectedFactorIDs.insert(factor.id)
-                                    }
-                                } label: {
-                                    Text(factor.text)
-                                        .font(.system(size: 13, weight: .semibold, design: .rounded))
-                                        .foregroundStyle(isSelected ? .white : theme.textPrimary)
-                                        .multilineTextAlignment(.center)
-                                        .frame(maxWidth: .infinity, minHeight: 46)
-                                        .padding(.horizontal, 10)
-                                        .padding(.vertical, 8)
-                                        .background(isSelected ? color.tint : theme.card)
-                                        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-                                        .overlay(
-                                            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                                                .stroke(isSelected ? color.tint : theme.border, lineWidth: 1)
-                                        )
+                Button {
+                    let clean = inlineCustomFactorText.trimmingCharacters(in: .whitespacesAndNewlines)
+                    guard !clean.isEmpty else { return }
+                    FlareAudioService.shared.playTap(soundEnabled: store.settings.soundEnabled, hapticsEnabled: store.settings.hapticsEnabled)
+                    store.addFactor(text: clean, category: activeCategory, colors: [color])
+                    if let added = store.factors.last {
+                        selectedFactorIDs.insert(added.id)
+                    }
+                    inlineCustomFactorText = ""
+                } label: {
+                    Text("+ Add")
+                        .font(.system(size: 14, weight: .bold))
+                        .foregroundStyle(theme.textPrimary)
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 12)
+                        .background(theme.card)
+                        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(theme.border, lineWidth: 1))
+                }
+                .disabled(inlineCustomFactorText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                .buttonStyle(.plain)
+            }
+            .padding(.top, 4)
+        }
+    }
+
+    // MARK: - Step 3: Web Ready to Send Preview Card
+    private var reviewSendStepView: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            // Glowing Flare Card Preview (.flare-card-preview)
+            ZStack(alignment: .topTrailing) {
+                RoundedRectangle(cornerRadius: 20, style: .continuous)
+                    .fill(theme.card)
+
+                RadialGradient(
+                    colors: [color.tint.opacity(0.22), .clear],
+                    center: .topTrailing,
+                    startRadius: 10,
+                    endRadius: 220
+                )
+                .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+
+                VStack(alignment: .leading, spacing: 14) {
+                    HStack(spacing: 12) {
+                        Text(color.emoji).font(.system(size: 36))
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(color.displayName)
+                                .font(.system(size: 20, weight: .heavy))
+                                .foregroundStyle(color.tint)
+                            Text(color.subtext)
+                                .font(.system(size: 13))
+                                .foregroundStyle(theme.textSecondary)
+                        }
+                    }
+
+                    if !selectedFeelings.isEmpty {
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text("FEELINGS")
+                                .font(.system(size: 11, weight: .bold))
+                                .foregroundStyle(theme.textSecondary)
+                            Text(selectedFeelings.map { "\($0.emoji) \($0.label)" }.joined(separator: "  ·  "))
+                                .font(.system(size: 14, weight: .semibold))
+                                .foregroundStyle(theme.textPrimary)
+                        }
+                    }
+
+                    if !selectedFactors.isEmpty {
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text("CONTRIBUTING FACTORS")
+                                .font(.system(size: 11, weight: .bold))
+                                .foregroundStyle(theme.textSecondary)
+                            ForEach(selectedFactors) { fac in
+                                HStack(spacing: 6) {
+                                    Text("•").foregroundStyle(color.tint)
+                                    Text(fac.text)
+                                        .font(.system(size: 14, weight: .medium))
+                                        .foregroundStyle(theme.textPrimary)
                                 }
-                                .buttonStyle(.plain)
                             }
                         }
                     }
-                }
-            }
-        }
-    }
 
-    // MARK: - Step 3: Review & Send
-    private var reviewSendStepView: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            // Summary Card
-            VStack(alignment: .leading, spacing: 10) {
-                HStack(spacing: 10) {
-                    Text(color.emoji)
-                        .font(.system(size: 24))
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(color.displayName)
-                            .font(.system(size: 20, weight: .bold, design: .rounded))
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text("OPTIONAL NOTE")
+                            .font(.system(size: 11, weight: .bold))
+                            .foregroundStyle(theme.textSecondary)
+                        TextField("Add a few words if you want to (or leave blank)...", text: $customNote, axis: .vertical)
+                            .lineLimit(2...4)
+                            .padding(11)
+                            .background(theme.background.opacity(0.8))
                             .foregroundStyle(theme.textPrimary)
-                        Text(color.subtext)
-                            .font(.system(size: 13, weight: .medium, design: .rounded))
+                            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                            .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(theme.border, lineWidth: 1))
+                    }
+                }
+                .padding(18)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).stroke(color.tint, lineWidth: 1.5))
+
+            // Recipients Section
+            VStack(alignment: .leading, spacing: 10) {
+                HStack {
+                    Text("Recipients")
+                        .font(.system(size: 14, weight: .bold))
+                        .foregroundStyle(theme.textPrimary)
+                    Spacer()
+                    if !store.contacts.isEmpty {
+                        Text("\(selectedRecipientIDs.count) of \(store.contacts.count) selected")
+                            .font(.system(size: 12, weight: .medium))
                             .foregroundStyle(theme.textSecondary)
                     }
                 }
 
-                if !selectedFeelings.isEmpty {
-                    Text(selectedFeelings.map { "\($0.emoji) \($0.label)" }.joined(separator: "  ·  "))
-                        .font(.system(size: 14, weight: .medium, design: .rounded))
-                        .foregroundStyle(theme.textPrimary)
-                }
-
-                if !selectedFactors.isEmpty {
-                    Text("Factors: " + selectedFactors.map(\.text).joined(separator: ", "))
-                        .font(.system(size: 13, weight: .medium, design: .rounded))
-                        .foregroundStyle(theme.textSecondary)
-                }
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(16)
-            .background(color.tint.opacity(0.14))
-            .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).stroke(color.tint.opacity(0.5), lineWidth: 1.5))
-
-            // Optional Note
-            VStack(alignment: .leading, spacing: 8) {
-                Text("Optional Note")
-                    .font(.system(size: 14, weight: .bold, design: .rounded))
-                    .foregroundStyle(theme.textPrimary)
-
-                TextField("Anything else you want to share? (optional)", text: $customNote, axis: .vertical)
-                    .lineLimit(2...5)
-                    .padding(12)
-                    .background(theme.card)
-                    .foregroundStyle(theme.textPrimary)
-                    .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-                    .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(theme.border, lineWidth: 1))
-            }
-
-            // Recipients
-            VStack(alignment: .leading, spacing: 10) {
-                HStack {
-                    Text("Notify Support Circle")
-                        .font(.system(size: 14, weight: .bold, design: .rounded))
-                        .foregroundStyle(theme.textPrimary)
-                    Spacer()
-                    Button("+ Pair Contact") {
-                        onOpenPairing()
-                    }
-                    .font(.system(size: 13, weight: .semibold, design: .rounded))
-                    .foregroundStyle(theme.accent)
-                }
-
                 if store.contacts.isEmpty {
-                    Text("No paired contacts yet — you can still log this check-in privately or send it via iMessage / SMS below.")
-                        .font(.system(size: 13, weight: .medium, design: .rounded))
-                        .foregroundStyle(theme.textSecondary)
-                        .padding(12)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .background(theme.card)
-                        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    VStack(spacing: 10) {
+                        Text("No contacts linked yet. You can still send via 1-tap SMS or link someone now.")
+                            .font(.system(size: 13))
+                            .foregroundStyle(theme.textSecondary)
+                            .multilineTextAlignment(.center)
+                        Button("+ Link a Contact") { onOpenPairing() }
+                            .font(.system(size: 13, weight: .bold))
+                            .foregroundStyle(Color(hex: "#60A5FA"))
+                            .padding(.horizontal, 14)
+                            .padding(.vertical, 8)
+                            .background(Color(hex: "#3B82F6").opacity(0.15))
+                            .clipShape(Capsule())
+                    }
+                    .padding(16)
+                    .frame(maxWidth: .infinity)
+                    .background(theme.card)
+                    .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                    .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(theme.border, lineWidth: 1))
                 } else {
                     LazyVGrid(columns: [GridItem(.adaptive(minimum: 130), spacing: 8)], spacing: 8) {
                         ForEach(store.contacts) { contact in
@@ -361,11 +542,12 @@ struct FlareCheckInFlowView: View {
                                 HStack(spacing: 6) {
                                     Text(contact.avatarEmoji)
                                     Text(contact.name)
-                                        .font(.system(size: 13, weight: .semibold, design: .rounded))
+                                        .font(.system(size: 13, weight: .semibold))
                                         .lineLimit(1)
                                     Spacer()
-                                    Image(systemName: chosen ? "checkmark.circle.fill" : "circle")
-                                        .foregroundStyle(chosen ? color.tint : theme.textSecondary)
+                                    if chosen {
+                                        Text("✓").font(.system(size: 13, weight: .heavy)).foregroundStyle(color.tint)
+                                    }
                                 }
                                 .foregroundStyle(theme.textPrimary)
                                 .padding(.horizontal, 12)
@@ -380,18 +562,26 @@ struct FlareCheckInFlowView: View {
                 }
             }
 
-            // 1-Tap iMessage / SMS Fallback
+            // 1-Tap iMessage / SMS Card
             Button {
                 openSMSDraft(for: buildDraftRecord())
             } label: {
-                HStack(spacing: 8) {
-                    Image(systemName: "message.fill")
-                    Text("Open in iMessage / SMS")
-                        .font(.system(size: 15, weight: .semibold, design: .rounded))
+                HStack(spacing: 12) {
+                    Text("💬").font(.system(size: 24))
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("1-Tap iMessage / SMS")
+                            .font(.system(size: 15, weight: .bold))
+                            .foregroundStyle(theme.textPrimary)
+                        Text("Opens pre-filled message on your phone")
+                            .font(.system(size: 12))
+                            .foregroundStyle(theme.textSecondary)
+                    }
+                    Spacer()
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(theme.textSecondary)
                 }
-                .foregroundStyle(theme.textPrimary)
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, 14)
+                .padding(14)
                 .background(theme.card)
                 .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
                 .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(theme.border, lineWidth: 1))
@@ -400,28 +590,53 @@ struct FlareCheckInFlowView: View {
 
             if let errorMessage {
                 Text(errorMessage)
-                    .font(.system(size: 13, weight: .medium, design: .rounded))
+                    .font(.system(size: 12, weight: .semibold))
                     .foregroundStyle(Color(hex: "#EF4444"))
             }
         }
     }
 
-    private var bottomActionBar: some View {
+    // MARK: - Web-Matched Floating Bottom Action Bar
+    private var webBottomActionBar: some View {
         VStack(spacing: 0) {
             Divider().background(theme.border)
             HStack(spacing: 12) {
-                if step < 3 {
+                if step == 1 {
+                    Text("\(selectedFeelingIDs.count) selected")
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(theme.textSecondary)
+                        .frame(minWidth: 74, alignment: .leading)
+
                     Button {
                         FlareAudioService.shared.playTap(soundEnabled: store.settings.soundEnabled, hapticsEnabled: store.settings.hapticsEnabled)
-                        withAnimation(.easeInOut(duration: 0.2)) { step += 1 }
+                        withAnimation(.easeInOut(duration: 0.2)) { step = 2 }
                     } label: {
-                        Text(step == 1 ? "Continue to Factors" : "Continue to Review")
-                            .font(.system(size: 17, weight: .bold, design: .rounded))
+                        Text("Continue to Reasons →")
+                            .font(.system(size: 15, weight: .bold))
                             .foregroundStyle(.white)
                             .frame(maxWidth: .infinity)
-                            .padding(.vertical, 16)
+                            .padding(.vertical, 15)
                             .background(color.tint)
-                            .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+                            .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                    }
+                    .buttonStyle(.plain)
+                } else if step == 2 {
+                    Text("\(selectedFactorIDs.count) noted")
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(theme.textSecondary)
+                        .frame(minWidth: 70, alignment: .leading)
+
+                    Button {
+                        FlareAudioService.shared.playTap(soundEnabled: store.settings.soundEnabled, hapticsEnabled: store.settings.hapticsEnabled)
+                        withAnimation(.easeInOut(duration: 0.2)) { step = 3 }
+                    } label: {
+                        Text("Review & Send Flare →")
+                            .font(.system(size: 15, weight: .bold))
+                            .foregroundStyle(.white)
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 15)
+                            .background(color.tint)
+                            .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
                     }
                     .buttonStyle(.plain)
                 } else {
@@ -429,25 +644,23 @@ struct FlareCheckInFlowView: View {
                         Task { await sendFlareNow() }
                     } label: {
                         HStack(spacing: 8) {
-                            if isSending {
-                                ProgressView().tint(.white)
-                            } else {
-                                Image(systemName: "paperplane.fill")
-                            }
+                            if isSending { ProgressView().tint(.white) }
+                            else { Text("⚡") }
                             Text(isSending ? "Sending Flare..." : "Send Flare Now")
-                                .font(.system(size: 17, weight: .bold, design: .rounded))
+                                .font(.system(size: 16, weight: .heavy))
                         }
                         .foregroundStyle(.white)
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 16)
                         .background(color.tint)
-                        .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+                        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                        .shadow(color: color.tint.opacity(0.4), radius: 12, y: 4)
                     }
                     .disabled(isSending)
                     .buttonStyle(.plain)
                 }
             }
-            .padding(.horizontal, 18)
+            .padding(.horizontal, 16)
             .padding(.vertical, 12)
             .background(theme.background)
         }
@@ -490,14 +703,12 @@ struct FlareCheckInFlowView: View {
             if !map.isEmpty { integrations = map }
         }
 
-        // Always persist locally right away so offline check-ins never get lost
         store.recordSentFlare(record)
         sentFlare = record
 
         do {
             _ = try await FlareAPIService.shared.sendFlare(record, integrations: integrations)
         } catch {
-            // Still move to active beacon; user can resend or share via SMS if offline
             errorMessage = "Saved locally (offline or server busy): \(error.localizedDescription)"
         }
 
@@ -523,66 +734,9 @@ struct FlareCheckInFlowView: View {
             UIApplication.shared.open(url)
         }
     }
-
-    // MARK: - Quick-Add Custom Feeling / Factor Modals
-    private var addFeelingModal: some View {
-        NavigationStack {
-            Form {
-                Section("Custom Feeling") {
-                    TextField("Emoji (e.g. 🫧)", text: $newFeelingEmoji)
-                    TextField("Label (e.g. Masking)", text: $newFeelingLabel)
-                }
-            }
-            .navigationTitle("Add Feeling")
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") { showAddFeelingSheet = false }
-                }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Save") {
-                        store.addFeeling(emoji: newFeelingEmoji, label: newFeelingLabel, colors: [color])
-                        newFeelingLabel = ""
-                        showAddFeelingSheet = false
-                    }
-                    .disabled(newFeelingLabel.trimmingCharacters(in: .whitespaces).isEmpty)
-                }
-            }
-        }
-        .presentationDetents([.medium])
-    }
-
-    private var addFactorModal: some View {
-        NavigationStack {
-            Form {
-                Section("Custom Contributing Factor") {
-                    TextField("e.g. Flickering lights", text: $newFactorText)
-                    Picker("Category", selection: $newFactorCategory) {
-                        ForEach(FlareFactorCategory.allCases) { cat in
-                            Text("\(cat.icon) \(cat.title)").tag(cat)
-                        }
-                    }
-                }
-            }
-            .navigationTitle("Add Factor")
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") { showAddFactorSheet = false }
-                }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Save") {
-                        store.addFactor(text: newFactorText, category: newFactorCategory, colors: [color])
-                        newFactorText = ""
-                        showAddFactorSheet = false
-                    }
-                    .disabled(newFactorText.trimmingCharacters(in: .whitespaces).isEmpty)
-                }
-            }
-        }
-        .presentationDetents([.medium])
-    }
 }
 
-// MARK: - Reusable Active Flare Beacon View (2-Way Reassurance Loop)
+// MARK: - Web-Matched Active Flare Beacon View
 struct FlareActiveBeaconView: View {
     @State var flare: FlareRecord
     @ObservedObject var store: FlareStore
@@ -592,165 +746,261 @@ struct FlareActiveBeaconView: View {
     @State private var pulse = false
     @State private var statusNote: String?
     @State private var isResending = false
+    @State private var resendCooldown = 0
     @State private var pollTask: Task<Void, Never>?
 
     private var theme: FlareSensoryTheme {
         store.activeTheme(isPlus: subs.isPlus)
     }
 
-    var body: some View {
-        ScrollView(showsIndicators: false) {
-            VStack(spacing: 20) {
-                // Pulsing Beacon
-                ZStack {
-                    Circle()
-                        .fill(flare.color.tint.opacity(0.18))
-                        .frame(width: 150, height: 150)
-                        .scaleEffect(pulse ? 1.18 : 0.92)
-                        .animation(.easeInOut(duration: 1.8).repeatForever(autoreverses: true), value: pulse)
+    private var shareURLString: String {
+        let base = store.settings.apiBaseURL.trimmingCharacters(in: .whitespacesAndNewlines)
+        let clean = base.isEmpty ? "https://flareapp.org" : (base.hasSuffix("/") ? String(base.dropLast()) : base)
+        return "\(clean)/#flare=\(flare.id)"
+    }
 
+    var body: some View {
+        VStack(spacing: 0) {
+            // Top bar matching active-flare.js
+            HStack {
+                Button {
+                    onClose()
+                } label: {
+                    Text("⌂")
+                        .font(.system(size: 20, weight: .bold))
+                        .foregroundStyle(theme.textPrimary)
+                        .frame(width: 40, height: 40)
+                        .background(theme.card)
+                        .clipShape(Circle())
+                        .overlay(Circle().stroke(theme.border, lineWidth: 1))
+                }
+                .buttonStyle(.plain)
+
+                Spacer()
+
+                HStack(spacing: 6) {
                     Circle()
                         .fill(flare.color.tint)
-                        .frame(width: 92, height: 92)
-                        .shadow(color: flare.color.tint.opacity(0.6), radius: 18)
-
-                    Text(flare.color.emoji)
-                        .font(.system(size: 38))
-                }
-                .padding(.top, 12)
-
-                VStack(spacing: 6) {
-                    Text("Flare Active: \(flare.color.displayName)")
-                        .font(.system(size: 24, weight: .bold, design: .rounded))
+                        .frame(width: 8, height: 8)
+                        .shadow(color: flare.color.tint, radius: 5)
+                    Text("Flare Active • \(flare.parsedDate.formatted(date: .omitted, time: .shortened))")
+                        .font(.system(size: 13, weight: .bold))
                         .foregroundStyle(theme.textPrimary)
-
-                    Text(flare.recipients.isEmpty
-                         ? "Logged safely on this device"
-                         : "Sent to " + flare.recipients.map(\.name).joined(separator: ", "))
-                        .font(.system(size: 14, weight: .medium, design: .rounded))
-                        .foregroundStyle(theme.textSecondary)
-                        .multilineTextAlignment(.center)
                 }
+                .padding(.horizontal, 12)
+                .padding(.vertical, 7)
+                .background(flare.color.tint.opacity(0.16))
+                .clipShape(Capsule())
+                .overlay(Capsule().stroke(flare.color.tint.opacity(0.45), lineWidth: 1))
 
-                // Incoming Reassurances
-                VStack(alignment: .leading, spacing: 12) {
-                    HStack {
-                        Text("Reassurances")
-                            .font(.system(size: 16, weight: .bold, design: .rounded))
-                            .foregroundStyle(theme.textPrimary)
-                        Spacer()
-                        Text("Live · 4s")
-                            .font(.system(size: 12, weight: .semibold, design: .rounded))
-                            .foregroundStyle(theme.accent)
-                    }
+                Spacer()
 
-                    if flare.reassurances.isEmpty {
-                        HStack(spacing: 10) {
-                            ProgressView().tint(theme.accent)
-                            Text("Waiting for a loved one to send a reassurance...")
-                                .font(.system(size: 14, weight: .medium, design: .rounded))
-                                .foregroundStyle(theme.textSecondary)
-                        }
-                        .padding(14)
-                        .frame(maxWidth: .infinity, alignment: .leading)
+                ShareLink(item: shareURLString) {
+                    Text("🔗")
+                        .font(.system(size: 18))
+                        .frame(width: 40, height: 40)
                         .background(theme.card)
-                        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-                    } else {
-                        ForEach(flare.reassurances) { item in
-                            VStack(alignment: .leading, spacing: 4) {
-                                HStack {
-                                    Text("❤️ \(item.caregiverName)")
-                                        .font(.system(size: 13, weight: .bold, design: .rounded))
-                                        .foregroundStyle(theme.accent)
-                                    Spacer()
+                        .clipShape(Circle())
+                        .overlay(Circle().stroke(theme.border, lineWidth: 1))
+                }
+            }
+            .padding(.horizontal, 16)
+            .padding(.top, 12)
+            .padding(.bottom, 10)
+
+            ScrollView(showsIndicators: false) {
+                VStack(spacing: 16) {
+                    // Main Beacon Card
+                    VStack(spacing: 12) {
+                        ZStack {
+                            Circle()
+                                .fill(flare.color.tint.opacity(0.22))
+                                .frame(width: 112, height: 112)
+                                .scaleEffect(pulse ? 1.16 : 0.92)
+                                .animation(.easeInOut(duration: 1.8).repeatForever(autoreverses: true), value: pulse)
+
+                            Circle()
+                                .fill(flare.color.tint)
+                                .frame(width: 78, height: 78)
+                                .shadow(color: flare.color.tint.opacity(0.6), radius: 16)
+
+                            Text(flare.color.emoji).font(.system(size: 36))
+                        }
+
+                        Text(flare.color.displayName)
+                            .font(.system(size: 24, weight: .heavy))
+                            .foregroundStyle(flare.color.tint)
+                        Text(flare.color.subtext)
+                            .font(.system(size: 13))
+                            .foregroundStyle(theme.textSecondary)
+
+                        if !flare.feelings.isEmpty {
+                            Text(flare.feelings.map { "\($0.emoji) \($0.label)" }.joined(separator: "  ·  "))
+                                .font(.system(size: 14, weight: .semibold))
+                                .foregroundStyle(theme.textPrimary)
+                                .multilineTextAlignment(.center)
+                                .padding(.top, 2)
+                        }
+
+                        if !flare.factors.isEmpty {
+                            Text(flare.factors.map(\.text).joined(separator: "  ·  "))
+                                .font(.system(size: 12, weight: .medium))
+                                .foregroundStyle(theme.textSecondary)
+                                .multilineTextAlignment(.center)
+                        }
+
+                        if let msg = flare.message, !msg.isEmpty {
+                            Text("“\(msg)”")
+                                .font(.system(size: 14, weight: .medium))
+                                .italic()
+                                .foregroundStyle(theme.textPrimary)
+                                .padding(10)
+                                .frame(maxWidth: .infinity)
+                                .background(theme.background.opacity(0.7))
+                                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                        }
+                    }
+                    .padding(20)
+                    .frame(maxWidth: .infinity)
+                    .background(theme.card)
+                    .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+                    .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).stroke(flare.color.tint, lineWidth: 1.5))
+
+                    // Resend Alert & 1-Tap SMS Controls Card
+                    VStack(alignment: .leading, spacing: 10) {
+                        Text("Need to notify contacts again?")
+                            .font(.system(size: 14, weight: .bold))
+                            .foregroundStyle(theme.textPrimary)
+                        Text("Dispatches a high-priority alert notification to linked contacts")
+                            .font(.system(size: 12))
+                            .foregroundStyle(theme.textSecondary)
+
+                        HStack(spacing: 8) {
+                            Button {
+                                Task { await resend() }
+                            } label: {
+                                HStack(spacing: 6) {
+                                    Text(isResending ? "⏳" : "🔔")
+                                    Text(isResending ? "Resending..." : (resendCooldown > 0 ? "Resend (\(resendCooldown)s)" : "Resend Alert"))
+                                        .font(.system(size: 13, weight: .bold))
                                 }
-                                Text(item.message)
-                                    .font(.system(size: 16, weight: .semibold, design: .rounded))
+                                .foregroundStyle(.white)
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, 12)
+                                .background(theme.accent)
+                                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                            }
+                            .disabled(isResending || resendCooldown > 0)
+                            .buttonStyle(.plain)
+
+                            Button {
+                                let body = FlareAPIService.shared.smsBody(for: flare)
+                                let encoded = body.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? ""
+                                if let url = URL(string: "sms:&body=\(encoded)") {
+                                    UIApplication.shared.open(url)
+                                }
+                            } label: {
+                                Text("💬 1-Tap SMS")
+                                    .font(.system(size: 13, weight: .bold))
                                     .foregroundStyle(theme.textPrimary)
+                                    .padding(.horizontal, 14)
+                                    .padding(.vertical, 12)
+                                    .background(theme.background)
+                                    .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                                    .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(theme.border, lineWidth: 1))
+                            }
+                            .buttonStyle(.plain)
+                        }
+
+                        if let statusNote {
+                            Text(statusNote)
+                                .font(.system(size: 12, weight: .semibold))
+                                .foregroundStyle(Color(hex: "#22C55E"))
+                        }
+                    }
+                    .padding(16)
+                    .background(theme.card)
+                    .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                    .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(theme.border, lineWidth: 1))
+
+                    // Care & Reassurance Section
+                    VStack(alignment: .leading, spacing: 10) {
+                        HStack {
+                            Text("Care & Reassurance")
+                                .font(.system(size: 15, weight: .bold))
+                                .foregroundStyle(theme.textPrimary)
+                            Spacer()
+                            Text("\(flare.reassurances.count) received")
+                                .font(.system(size: 12, weight: .semibold))
+                                .foregroundStyle(theme.accent)
+                        }
+
+                        if flare.reassurances.isEmpty {
+                            HStack(spacing: 10) {
+                                ProgressView().tint(theme.accent)
+                                Text("Contacts have been alerted. Any reassurances will appear here instantly.")
+                                    .font(.system(size: 13))
+                                    .foregroundStyle(theme.textSecondary)
                             }
                             .padding(14)
                             .frame(maxWidth: .infinity, alignment: .leading)
-                            .background(theme.accent.opacity(0.14))
-                            .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-                            .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(theme.accent.opacity(0.4), lineWidth: 1))
+                            .background(theme.card)
+                            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                            .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(theme.border, lineWidth: 1))
+                        } else {
+                            ForEach(flare.reassurances) { item in
+                                VStack(alignment: .leading, spacing: 4) {
+                                    Text("❤️ \(item.caregiverName)")
+                                        .font(.system(size: 12, weight: .bold))
+                                        .foregroundStyle(theme.accent)
+                                    Text(item.message)
+                                        .font(.system(size: 15, weight: .semibold))
+                                        .foregroundStyle(theme.textPrimary)
+                                }
+                                .padding(14)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .background(theme.accent.opacity(0.14))
+                                .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                                .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(theme.accent.opacity(0.4), lineWidth: 1))
+                            }
                         }
                     }
                 }
-                .padding(.top, 4)
-
-                if let statusNote {
-                    Text(statusNote)
-                        .font(.system(size: 13, weight: .semibold, design: .rounded))
-                        .foregroundStyle(theme.accent)
-                }
-
-                // Actions
-                VStack(spacing: 12) {
-                    Button {
-                        Task { await resend() }
-                    } label: {
-                        HStack(spacing: 8) {
-                            if isResending { ProgressView().tint(theme.textPrimary) }
-                            else { Image(systemName: "bell.badge.fill") }
-                            Text("Ping Support Circle Again")
-                                .font(.system(size: 15, weight: .semibold, design: .rounded))
-                        }
-                        .foregroundStyle(theme.textPrimary)
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 14)
-                        .background(theme.card)
-                        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-                        .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(theme.border, lineWidth: 1))
-                    }
-                    .disabled(isResending)
-                    .buttonStyle(.plain)
-
-                    Button {
-                        let body = FlareAPIService.shared.smsBody(for: flare)
-                        let encoded = body.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? ""
-                        if let url = URL(string: "sms:&body=\(encoded)") {
-                            UIApplication.shared.open(url)
-                        }
-                    } label: {
-                        HStack(spacing: 8) {
-                            Image(systemName: "message.fill")
-                            Text("Share via iMessage / SMS")
-                                .font(.system(size: 15, weight: .semibold, design: .rounded))
-                        }
-                        .foregroundStyle(theme.textPrimary)
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 14)
-                        .background(theme.card)
-                        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-                        .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(theme.border, lineWidth: 1))
-                    }
-                    .buttonStyle(.plain)
-
-                    Button {
-                        Task {
-                            await FlareAPIService.shared.resolveFlare(id: flare.id)
-                            store.setActiveSentFlare(nil)
-                            FlareAudioService.shared.playSend(
-                                soundEnabled: store.settings.soundEnabled,
-                                hapticsEnabled: store.settings.hapticsEnabled,
-                                pack: store.activeChimePack(isPlus: subs.isPlus)
-                            )
-                            onClose()
-                        }
-                    } label: {
-                        Text("I'm Safe Now · Resolve Flare")
-                            .font(.system(size: 16, weight: .bold, design: .rounded))
-                            .foregroundStyle(.white)
-                            .frame(maxWidth: .infinity)
-                            .padding(.vertical, 16)
-                            .background(Color(hex: "#22C55E"))
-                            .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
-                    }
-                    .buttonStyle(.plain)
-                }
+                .padding(.horizontal, 16)
+                .padding(.bottom, 20)
             }
-            .padding(.horizontal, 18)
-            .padding(.bottom, 32)
+
+            // Bottom Resolve Bar
+            VStack(spacing: 0) {
+                Divider().background(theme.border)
+                Button {
+                    Task {
+                        await FlareAPIService.shared.resolveFlare(id: flare.id)
+                        store.setActiveSentFlare(nil)
+                        FlareAudioService.shared.playSend(
+                            soundEnabled: store.settings.soundEnabled,
+                            hapticsEnabled: store.settings.hapticsEnabled,
+                            pack: store.activeChimePack(isPlus: subs.isPlus)
+                        )
+                        onClose()
+                    }
+                } label: {
+                    HStack(spacing: 8) {
+                        Text("🌱")
+                        Text("I'm Feeling Better (Clear Flare)")
+                            .font(.system(size: 15, weight: .bold))
+                    }
+                    .foregroundStyle(.white)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 15)
+                    .background(Color(hex: "#22C55E"))
+                    .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                }
+                .buttonStyle(.plain)
+                .padding(.horizontal, 16)
+                .padding(.vertical, 12)
+                .background(theme.background)
+            }
         }
         .onAppear {
             pulse = true
@@ -789,6 +1039,13 @@ struct FlareActiveBeaconView: View {
         do {
             try await FlareAPIService.shared.resendFlare(id: flare.id)
             statusNote = "✓ Alert re-sent to your circle"
+            resendCooldown = 15
+            Task {
+                while resendCooldown > 0 {
+                    try? await Task.sleep(nanoseconds: 1_000_000_000)
+                    if resendCooldown > 0 { resendCooldown -= 1 }
+                }
+            }
         } catch {
             statusNote = "Could not resend: \(error.localizedDescription)"
         }
