@@ -157,6 +157,7 @@ final class FlareAPIService {
             "color": flare.color.rawValue,
             "emojis": flare.feelings.map { ["emoji": $0.emoji, "label": $0.label] },
             "reasons": flare.factors.map { ["text": $0.text, "category": $0.category.rawValue] },
+            "helpSuggestions": flare.helpSuggestions.map { ["icon": $0.icon, "text": $0.text] },
             "message": flare.message ?? "",
             "timestamp": flare.timestamp,
             "recipients": flare.recipients.map { ["id": $0.id, "targetUserId": $0.targetUserId, "name": $0.name] },
@@ -269,6 +270,18 @@ final class FlareAPIService {
             )
         }
 
+        let helpRaw = dict["helpSuggestions"] as? [[String: Any]] ?? []
+        let helpSuggestions: [FlareHelpSuggestion] = helpRaw.enumerated().compactMap { idx, h in
+            let txt = (h["text"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !txt.isEmpty else { return nil }
+            return FlareHelpSuggestion(
+                id: "rh_\(idx)",
+                icon: (h["icon"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? "🤝",
+                text: txt,
+                associatedColors: [color]
+            )
+        }
+
         let recsRaw = dict["recipients"] as? [[String: Any]] ?? []
         let recipients: [FlareRecipientRef] = recsRaw.compactMap { rec in
             guard let rid = rec["id"] as? String else { return nil }
@@ -300,6 +313,7 @@ final class FlareAPIService {
             color: color,
             feelings: feelings,
             factors: factors,
+            helpSuggestions: helpSuggestions,
             message: (note?.isEmpty ?? true) ? nil : note,
             timestamp: dict["timestamp"] as? String ?? ISO8601DateFormatter().string(from: Date()),
             recipients: recipients,
@@ -314,6 +328,9 @@ final class FlareAPIService {
         }
         if !flare.factors.isEmpty {
             lines.append("Factors: " + flare.factors.map(\.text).joined(separator: ", "))
+        }
+        if !flare.helpSuggestions.isEmpty {
+            lines.append("What might help: " + flare.helpSuggestions.map { "\($0.icon) \($0.text)" }.joined(separator: ", "))
         }
         if let msg = flare.message, !msg.isEmpty {
             lines.append("\"\(msg)\"")

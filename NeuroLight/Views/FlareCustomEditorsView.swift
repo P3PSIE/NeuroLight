@@ -665,6 +665,282 @@ struct FlareFactorFormSheet: View {
     }
 }
 
+// MARK: - Full "What Might Help" Suggestions Manager (Add, Edit Any, Delete Any, Reset)
+struct FlareHelpSuggestionsEditorSheet: View {
+    @ObservedObject var store: FlareStore
+    @ObservedObject var subs: FlareSubscriptionService
+    let onDismiss: () -> Void
+
+    @State private var editingItem: FlareHelpSuggestion? = nil
+    @State private var showCreateNew = false
+    @State private var showResetConfirm = false
+
+    private var theme: FlareSensoryTheme {
+        store.activeTheme(isPlus: subs.isPlus)
+    }
+
+    var body: some View {
+        NavigationStack {
+            ZStack {
+                theme.background.ignoresSafeArea()
+
+                ScrollView(showsIndicators: false) {
+                    VStack(spacing: 10) {
+                        Button {
+                            showCreateNew = true
+                        } label: {
+                            HStack(spacing: 8) {
+                                Image(systemName: "plus.circle.fill")
+                                Text("Add New Support Suggestion")
+                                    .font(.system(size: 15, weight: .bold))
+                            }
+                            .foregroundStyle(.white)
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 13)
+                            .background(theme.accent)
+                            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                        }
+                        .buttonStyle(.plain)
+
+                        ForEach(store.helpSuggestions) { item in
+                            HStack(spacing: 12) {
+                                Text(item.icon)
+                                    .font(.system(size: 24))
+                                    .frame(width: 42, height: 42)
+                                    .background(theme.background)
+                                    .clipShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
+
+                                VStack(alignment: .leading, spacing: 4) {
+                                    HStack(spacing: 6) {
+                                        Text(item.text)
+                                            .font(.system(size: 15, weight: .bold))
+                                            .foregroundStyle(theme.textPrimary)
+                                        if item.isCustom {
+                                            Text("Custom")
+                                                .font(.system(size: 10, weight: .bold))
+                                                .foregroundStyle(theme.accent)
+                                                .padding(.horizontal, 6)
+                                                .padding(.vertical, 2)
+                                                .background(theme.accent.opacity(0.15))
+                                                .clipShape(Capsule())
+                                        }
+                                    }
+                                    HStack(spacing: 6) {
+                                        ForEach(item.associatedColors, id: \.self) { c in
+                                            Text("\(c.emoji) \(c.displayName)")
+                                                .font(.system(size: 11, weight: .semibold))
+                                                .foregroundStyle(c.tint)
+                                        }
+                                    }
+                                }
+
+                                Spacer()
+
+                                Button {
+                                    editingItem = item
+                                } label: {
+                                    Image(systemName: "pencil")
+                                        .font(.system(size: 14, weight: .semibold))
+                                        .foregroundStyle(theme.textPrimary)
+                                        .frame(width: 34, height: 34)
+                                        .background(theme.background)
+                                        .clipShape(Circle())
+                                        .overlay(Circle().stroke(theme.border, lineWidth: 1))
+                                }
+                                .buttonStyle(.plain)
+
+                                Button {
+                                    store.deleteHelpSuggestion(id: item.id)
+                                } label: {
+                                    Image(systemName: "trash")
+                                        .font(.system(size: 14, weight: .semibold))
+                                        .foregroundStyle(Color(hex: "#EF4444"))
+                                        .frame(width: 34, height: 34)
+                                        .background(Color(hex: "#EF4444").opacity(0.12))
+                                        .clipShape(Circle())
+                                }
+                                .buttonStyle(.plain)
+                            }
+                            .padding(12)
+                            .background(theme.card)
+                            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                            .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(theme.border, lineWidth: 1))
+                        }
+
+                        Button("Reset All Suggestions to Defaults") {
+                            showResetConfirm = true
+                        }
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(Color(hex: "#EF4444"))
+                        .padding(.top, 10)
+                    }
+                    .padding(.horizontal, 16)
+                    .padding(.top, 10)
+                    .padding(.bottom, 28)
+                }
+            }
+            .navigationTitle("Customize What Helps")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("Done") { onDismiss() }
+                        .foregroundStyle(theme.accent)
+                }
+            }
+            .sheet(item: $editingItem) { item in
+                FlareHelpSuggestionFormSheet(
+                    theme: theme,
+                    existing: item,
+                    defaultColor: .orange
+                ) { icon, text, colors in
+                    store.updateHelpSuggestion(id: item.id, icon: icon, text: text, colors: colors)
+                    editingItem = nil
+                }
+            }
+            .sheet(isPresented: $showCreateNew) {
+                FlareHelpSuggestionFormSheet(
+                    theme: theme,
+                    existing: nil,
+                    defaultColor: .orange
+                ) { icon, text, colors in
+                    store.addHelpSuggestion(icon: icon, text: text, colors: colors)
+                    showCreateNew = false
+                }
+            }
+            .alert("Reset Suggestions to Defaults?", isPresented: $showResetConfirm) {
+                Button("Reset", role: .destructive) { store.resetHelpSuggestions() }
+                Button("Cancel", role: .cancel) {}
+            }
+        }
+    }
+}
+
+struct FlareHelpSuggestionFormSheet: View {
+    let theme: FlareSensoryTheme
+    let existing: FlareHelpSuggestion?
+    let defaultColor: FlareColor
+    let onSave: (String, String, [FlareColor]) -> Void
+
+    @Environment(\.dismiss) private var dismiss
+    @State private var icon: String = "🤝"
+    @State private var text: String = ""
+    @State private var selectedColors: Set<FlareColor> = [.orange, .red]
+
+    private let quickIcons = ["🚪", "🫧", "🤫", "❓", "🫂", "💬", "🎧", "💧", "🚗", "📱", "⏸️", "🧭"]
+
+    var body: some View {
+        NavigationStack {
+            ZStack {
+                theme.background.ignoresSafeArea()
+
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 18) {
+                        VStack(alignment: .leading, spacing: 8) {
+                            Text("Emoji Icon")
+                                .font(.system(size: 13, weight: .bold))
+                                .foregroundStyle(theme.textSecondary)
+
+                            TextField("e.g. 🫧", text: $icon)
+                                .font(.system(size: 32))
+                                .multilineTextAlignment(.center)
+                                .frame(width: 72, height: 56)
+                                .background(theme.card)
+                                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                                .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(theme.border, lineWidth: 1))
+
+                            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 6), spacing: 8) {
+                                ForEach(quickIcons, id: \.self) { e in
+                                    Button {
+                                        icon = e
+                                        HapticManager.shared.light()
+                                    } label: {
+                                        Text(e)
+                                            .font(.system(size: 24))
+                                            .frame(maxWidth: .infinity, minHeight: 42)
+                                            .background(icon == e ? theme.accent.opacity(0.22) : theme.card)
+                                            .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                                            .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).stroke(icon == e ? theme.accent : theme.border, lineWidth: 1))
+                                    }
+                                    .buttonStyle(.plain)
+                                }
+                            }
+                        }
+
+                        VStack(alignment: .leading, spacing: 8) {
+                            Text("What Might Help")
+                                .font(.system(size: 13, weight: .bold))
+                                .foregroundStyle(theme.textSecondary)
+
+                            TextField("e.g. I need space or Bring headphones", text: $text)
+                                .padding(13)
+                                .background(theme.card)
+                                .foregroundStyle(theme.textPrimary)
+                                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                                .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(theme.border, lineWidth: 1))
+                        }
+
+                        VStack(alignment: .leading, spacing: 8) {
+                            Text("Appears in Traffic Light States")
+                                .font(.system(size: 13, weight: .bold))
+                                .foregroundStyle(theme.textSecondary)
+
+                            ForEach([FlareColor.red, FlareColor.orange], id: \.self) { c in
+                                let on = selectedColors.contains(c)
+                                Button {
+                                    if on { selectedColors.remove(c) }
+                                    else { selectedColors.insert(c) }
+                                    HapticManager.shared.light()
+                                } label: {
+                                    HStack {
+                                        Text("\(c.emoji) \(c.displayName)")
+                                            .font(.system(size: 15, weight: .semibold))
+                                            .foregroundStyle(theme.textPrimary)
+                                        Spacer()
+                                        Image(systemName: on ? "checkmark.circle.fill" : "circle")
+                                            .foregroundStyle(on ? c.tint : theme.textSecondary)
+                                    }
+                                    .padding(13)
+                                    .background(on ? c.tint.opacity(0.14) : theme.card)
+                                    .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                                    .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(on ? c.tint : theme.border, lineWidth: 1))
+                                }
+                                .buttonStyle(.plain)
+                            }
+                        }
+                    }
+                    .padding(18)
+                }
+            }
+            .navigationTitle(existing == nil ? "Add Suggestion" : "Edit Suggestion")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") { dismiss() }
+                        .foregroundStyle(theme.textSecondary)
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Save") {
+                        let colors = selectedColors.isEmpty ? [.orange, .red] : Array(selectedColors)
+                        onSave(icon, text, colors)
+                    }
+                    .fontWeight(.bold)
+                    .foregroundStyle(theme.accent)
+                    .disabled(text.trimmingCharacters(in: .whitespaces).isEmpty)
+                }
+            }
+            .onAppear {
+                if let existing {
+                    icon = existing.icon
+                    text = existing.text
+                    selectedColors = Set(existing.associatedColors)
+                } else {
+                    selectedColors = [.orange, .red]
+                }
+            }
+        }
+    }
+}
+
 // MARK: - How Flare Works Guide Modal (Matches Web ❓ Guide)
 struct FlareGuideSheet: View {
     let theme: FlareSensoryTheme
@@ -678,7 +954,7 @@ struct FlareGuideSheet: View {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 14) {
                         guideCard("🚦", "1. Tap a Traffic Light", "Choose Overwhelmed (Red), Struggling (Amber), or Stable (Green) when words feel too heavy.")
-                        guideCard("🫧", "2. Pick Feelings & Factors", "Optional low-demand taps — you can also customize, edit, or add your own feelings and sensory triggers anytime.")
+                        guideCard("🫧", "2. Pick Feelings, Factors & What Helps", "Optional low-demand taps — share what's going on and what would help right now (like needing space or leaving), and customize any option anytime.")
                         guideCard("❤️", "3. 2-Way Reassurance Loop", "Your Support Circle gets your live Flare immediately and can reply with 1-tap calming reassurances that appear on your screen.")
                         guideCard("📱", "4. Pair Nearby or Across Any Phone", "Tap Nearby to link two iPhones held close together, or share a 6-digit code / QR to pair with flareapp.org on any device.")
                     }

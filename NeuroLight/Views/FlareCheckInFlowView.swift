@@ -15,11 +15,13 @@ struct FlareCheckInFlowView: View {
     let onOpenPlus: () -> Void
     let onDismiss: () -> Void
 
-    @State private var step: Int = 1 // 1 = Feelings, 2 = Reasons, 3 = Send Preview, 4 = Active Beacon
+    @State private var step: Int = 1 // 1 = Feelings, 2 = Reasons, 3 = What Might Help (skipped for Green), 4 = Send Preview, 5 = Active Beacon
     @State private var selectedFeelingIDs: Set<String> = []
     @State private var selectedFactorIDs: Set<String> = []
+    @State private var selectedHelpSuggestionIDs: Set<String> = []
     @State private var activeCategory: FlareFactorCategory = .sensory
     @State private var inlineCustomFactorText: String = ""
+    @State private var inlineCustomHelpText: String = ""
     @State private var customNote: String = ""
     @State private var selectedRecipientIDs: Set<String> = []
     @State private var isSending = false
@@ -31,6 +33,8 @@ struct FlareCheckInFlowView: View {
     @State private var showFeelingsCustomizer = false
     @State private var editingFeelingDirectly: FlareFeeling? = nil
     @State private var showFactorsCustomizer = false
+    @State private var showHelpCustomizer = false
+    @State private var editingHelpDirectly: FlareHelpSuggestion? = nil
 
     private var theme: FlareSensoryTheme {
         store.activeTheme(isPlus: subs.isPlus)
@@ -45,6 +49,11 @@ struct FlareCheckInFlowView: View {
         store.factors.filter { $0.category == activeCategory && $0.associatedColors.contains(color) }
     }
 
+    private var filteredHelpSuggestions: [FlareHelpSuggestion] {
+        let matching = store.helpSuggestions.filter { $0.associatedColors.contains(color) }
+        return matching.isEmpty ? store.helpSuggestions : matching
+    }
+
     private var selectedFeelings: [FlareFeeling] {
         store.feelings.filter { selectedFeelingIDs.contains($0.id) }
     }
@@ -53,11 +62,19 @@ struct FlareCheckInFlowView: View {
         store.factors.filter { selectedFactorIDs.contains($0.id) }
     }
 
+    private var selectedHelpSuggestions: [FlareHelpSuggestion] {
+        store.helpSuggestions.filter { selectedHelpSuggestionIDs.contains($0.id) }
+    }
+
+    private var skipsHelpStep: Bool {
+        color == .green
+    }
+
     var body: some View {
         ZStack {
             theme.background.ignoresSafeArea()
 
-            if step == 4, let active = sentFlare ?? store.activeSentFlare {
+            if step == 5, let active = sentFlare ?? store.activeSentFlare {
                 FlareActiveBeaconView(
                     flare: active,
                     store: store,
@@ -74,6 +91,8 @@ struct FlareCheckInFlowView: View {
                                 feelingsStepView
                             } else if step == 2 {
                                 reasonsStepView
+                            } else if step == 3 {
+                                helpSuggestionsStepView
                             } else {
                                 reviewSendStepView
                             }
@@ -120,6 +139,19 @@ struct FlareCheckInFlowView: View {
             }
             .preferredColorScheme(theme.colorScheme)
         }
+        .sheet(isPresented: $showHelpCustomizer) {
+            FlareHelpSuggestionsEditorSheet(store: store, subs: subs) {
+                showHelpCustomizer = false
+            }
+            .preferredColorScheme(theme.colorScheme)
+        }
+        .sheet(item: $editingHelpDirectly) { item in
+            FlareHelpSuggestionFormSheet(theme: theme, existing: item, defaultColor: color) { icon, text, colors in
+                store.updateHelpSuggestion(id: item.id, icon: icon, text: text, colors: colors)
+                editingHelpDirectly = nil
+            }
+            .preferredColorScheme(theme.colorScheme)
+        }
     }
 
     // MARK: - Web-Style Top View Header
@@ -129,6 +161,8 @@ struct FlareCheckInFlowView: View {
                 FlareAudioService.shared.playTap(soundEnabled: store.settings.soundEnabled, hapticsEnabled: store.settings.hapticsEnabled)
                 if step == 1 {
                     onDismiss()
+                } else if step == 4 && skipsHelpStep {
+                    withAnimation(.easeInOut(duration: 0.2)) { step = 2 }
                 } else {
                     withAnimation(.easeInOut(duration: 0.2)) { step -= 1 }
                 }
@@ -146,7 +180,7 @@ struct FlareCheckInFlowView: View {
             Spacer()
 
             VStack(spacing: 3) {
-                if step < 3 {
+                if step < 4 {
                     HStack(spacing: 5) {
                         Circle().fill(color.tint).frame(width: 7, height: 7)
                         Text(color.displayName)
@@ -163,11 +197,13 @@ struct FlareCheckInFlowView: View {
                      ? "How does it feel?"
                      : step == 2
                         ? (color == .green ? "What's Helping?" : "Contributing Factors")
-                        : "Ready to Send")
+                        : step == 3
+                            ? "What might help?"
+                            : "Ready to Send")
                     .font(.system(size: 18, weight: .bold))
                     .foregroundStyle(theme.textPrimary)
 
-                if step == 3 {
+                if step == 4 {
                     Text("Review your flare summary")
                         .font(.system(size: 12))
                         .foregroundStyle(theme.textSecondary)
@@ -176,10 +212,11 @@ struct FlareCheckInFlowView: View {
 
             Spacer()
 
-            if step < 3 {
+            if step < 4 {
                 Button("Skip") {
                     FlareAudioService.shared.playTap(soundEnabled: store.settings.soundEnabled, hapticsEnabled: store.settings.hapticsEnabled)
-                    withAnimation(.easeInOut(duration: 0.2)) { step += 1 }
+                    let nextStep = (step == 2 && skipsHelpStep) ? 4 : step + 1
+                    withAnimation(.easeInOut(duration: 0.2)) { step = nextStep }
                 }
                 .font(.system(size: 15, weight: .semibold))
                 .foregroundStyle(theme.textSecondary)
@@ -423,7 +460,116 @@ struct FlareCheckInFlowView: View {
         }
     }
 
-    // MARK: - Step 3: Web Ready to Send Preview Card
+    // MARK: - Step 3: What Might Help? (Orange & Red — Skipped for Green)
+    private var helpSuggestionsStepView: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            HStack(alignment: .center, spacing: 8) {
+                Text("Let them know what would help right now (optional)")
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundStyle(theme.textSecondary)
+                Spacer()
+                Button {
+                    FlareAudioService.shared.playTap(soundEnabled: store.settings.soundEnabled, hapticsEnabled: store.settings.hapticsEnabled)
+                    showHelpCustomizer = true
+                } label: {
+                    Text("⚙️ Customize")
+                        .font(.system(size: 12, weight: .bold))
+                        .foregroundStyle(Color(hex: "#60A5FA"))
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 5)
+                        .background(Color(hex: "#3B82F6").opacity(0.14))
+                        .clipShape(Capsule())
+                }
+                .buttonStyle(.plain)
+            }
+
+            LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)], spacing: 10) {
+                ForEach(filteredHelpSuggestions) { item in
+                    let isSelected = selectedHelpSuggestionIDs.contains(item.id)
+                    Button {
+                        FlareAudioService.shared.playTap(soundEnabled: store.settings.soundEnabled, hapticsEnabled: store.settings.hapticsEnabled)
+                        if isSelected { selectedHelpSuggestionIDs.remove(item.id) }
+                        else { selectedHelpSuggestionIDs.insert(item.id) }
+                    } label: {
+                        HStack(alignment: .center, spacing: 9) {
+                            Text(item.icon)
+                                .font(.system(size: 22))
+                            Text(item.text)
+                                .font(.system(size: 13, weight: .semibold))
+                                .foregroundStyle(isSelected ? .white : theme.textPrimary)
+                                .multilineTextAlignment(.leading)
+                                .fixedSize(horizontal: false, vertical: true)
+                            Spacer(minLength: 0)
+                            if isSelected {
+                                Text("✓")
+                                    .font(.system(size: 13, weight: .heavy))
+                                    .foregroundStyle(.white)
+                            }
+                        }
+                        .frame(maxWidth: .infinity, minHeight: 58, alignment: .leading)
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 10)
+                        .background(isSelected ? color.tint : theme.card)
+                        .clipShape(RoundedRectangle(cornerRadius: 15, style: .continuous))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 15, style: .continuous)
+                                .stroke(isSelected ? color.tint : theme.border, lineWidth: isSelected ? 2 : 1)
+                        )
+                        .shadow(color: isSelected ? color.tint.opacity(0.28) : .clear, radius: 8, y: 3)
+                    }
+                    .buttonStyle(.plain)
+                    .contextMenu {
+                        Button {
+                            editingHelpDirectly = item
+                        } label: {
+                            Label("Edit Suggestion", systemImage: "pencil")
+                        }
+                        Button(role: .destructive) {
+                            selectedHelpSuggestionIDs.remove(item.id)
+                            store.deleteHelpSuggestion(id: item.id)
+                        } label: {
+                            Label("Delete Suggestion", systemImage: "trash")
+                        }
+                    }
+                }
+            }
+
+            // Inline Custom Help Suggestion Add Box
+            HStack(spacing: 8) {
+                TextField("Add your own suggestion (e.g. Bring headphones)...", text: $inlineCustomHelpText)
+                    .padding(12)
+                    .background(theme.card)
+                    .foregroundStyle(theme.textPrimary)
+                    .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(theme.border, lineWidth: 1))
+
+                Button {
+                    let clean = inlineCustomHelpText.trimmingCharacters(in: .whitespacesAndNewlines)
+                    guard !clean.isEmpty else { return }
+                    FlareAudioService.shared.playTap(soundEnabled: store.settings.soundEnabled, hapticsEnabled: store.settings.hapticsEnabled)
+                    store.addHelpSuggestion(icon: "🤝", text: clean, colors: [.orange, .red])
+                    if let added = store.helpSuggestions.last {
+                        selectedHelpSuggestionIDs.insert(added.id)
+                    }
+                    inlineCustomHelpText = ""
+                } label: {
+                    Text("+ Add")
+                        .font(.system(size: 14, weight: .bold))
+                        .foregroundStyle(theme.textPrimary)
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 12)
+                        .background(theme.card)
+                        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(theme.border, lineWidth: 1))
+                }
+                .disabled(inlineCustomHelpText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                .buttonStyle(.plain)
+            }
+            .padding(.top, 4)
+        }
+    }
+
+    // MARK: - Step 4: Web Ready to Send Preview Card
     private var reviewSendStepView: some View {
         VStack(alignment: .leading, spacing: 16) {
             // Glowing Flare Card Preview (.flare-card-preview)
@@ -475,6 +621,29 @@ struct FlareCheckInFlowView: View {
                                         .font(.system(size: 14, weight: .medium))
                                         .foregroundStyle(theme.textPrimary)
                                 }
+                            }
+                        }
+                    }
+
+                    if !selectedHelpSuggestions.isEmpty {
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text("WHAT MIGHT HELP")
+                                .font(.system(size: 11, weight: .bold))
+                                .foregroundStyle(color.tint)
+                            ForEach(selectedHelpSuggestions) { item in
+                                HStack(spacing: 8) {
+                                    Text(item.icon)
+                                        .font(.system(size: 14))
+                                    Text(item.text)
+                                        .font(.system(size: 14, weight: .semibold))
+                                        .foregroundStyle(theme.textPrimary)
+                                }
+                                .padding(.horizontal, 10)
+                                .padding(.vertical, 7)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .background(color.tint.opacity(0.14))
+                                .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                                .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).stroke(color.tint.opacity(0.35), lineWidth: 1))
                             }
                         }
                     }
@@ -628,7 +797,27 @@ struct FlareCheckInFlowView: View {
 
                     Button {
                         FlareAudioService.shared.playTap(soundEnabled: store.settings.soundEnabled, hapticsEnabled: store.settings.hapticsEnabled)
-                        withAnimation(.easeInOut(duration: 0.2)) { step = 3 }
+                        let nextStep = skipsHelpStep ? 4 : 3
+                        withAnimation(.easeInOut(duration: 0.2)) { step = nextStep }
+                    } label: {
+                        Text(skipsHelpStep ? "Review & Send Flare →" : "Continue to What Helps →")
+                            .font(.system(size: 15, weight: .bold))
+                            .foregroundStyle(.white)
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 15)
+                            .background(color.tint)
+                            .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                    }
+                    .buttonStyle(.plain)
+                } else if step == 3 {
+                    Text("\(selectedHelpSuggestionIDs.count) chosen")
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(theme.textSecondary)
+                        .frame(minWidth: 74, alignment: .leading)
+
+                    Button {
+                        FlareAudioService.shared.playTap(soundEnabled: store.settings.soundEnabled, hapticsEnabled: store.settings.hapticsEnabled)
+                        withAnimation(.easeInOut(duration: 0.2)) { step = 4 }
                     } label: {
                         Text("Review & Send Flare →")
                             .font(.system(size: 15, weight: .bold))
@@ -678,6 +867,7 @@ struct FlareCheckInFlowView: View {
             color: color,
             feelings: selectedFeelings,
             factors: selectedFactors,
+            helpSuggestions: skipsHelpStep ? [] : selectedHelpSuggestions,
             message: trimmed.isEmpty ? nil : trimmed,
             timestamp: ISO8601DateFormatter().string(from: Date()),
             recipients: refs,
@@ -719,7 +909,7 @@ struct FlareCheckInFlowView: View {
         )
         isSending = false
         withAnimation(.easeInOut(duration: 0.25)) {
-            step = 4
+            step = 5
         }
     }
 
@@ -847,6 +1037,29 @@ struct FlareActiveBeaconView: View {
                                 .font(.system(size: 12, weight: .medium))
                                 .foregroundStyle(theme.textSecondary)
                                 .multilineTextAlignment(.center)
+                        }
+
+                        if !flare.helpSuggestions.isEmpty {
+                            VStack(alignment: .leading, spacing: 6) {
+                                Text("WHAT MIGHT HELP")
+                                    .font(.system(size: 10, weight: .heavy))
+                                    .foregroundStyle(flare.color.tint)
+                                    .frame(maxWidth: .infinity, alignment: .center)
+                                ForEach(flare.helpSuggestions) { item in
+                                    HStack(spacing: 6) {
+                                        Text(item.icon)
+                                        Text(item.text)
+                                            .font(.system(size: 13, weight: .semibold))
+                                            .foregroundStyle(theme.textPrimary)
+                                    }
+                                    .padding(.horizontal, 10)
+                                    .padding(.vertical, 6)
+                                    .frame(maxWidth: .infinity, alignment: .center)
+                                    .background(flare.color.tint.opacity(0.14))
+                                    .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                                }
+                            }
+                            .padding(.top, 4)
                         }
 
                         if let msg = flare.message, !msg.isEmpty {

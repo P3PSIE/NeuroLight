@@ -272,7 +272,9 @@ struct FlareRootView: View {
                 Text("\(flare.userName): \(flare.color.displayName)")
                     .font(.system(size: 15, weight: .bold, design: .rounded))
                     .foregroundStyle(.white)
-                Text(flare.feelings.first.map { "\($0.emoji) \($0.label)" } ?? flare.color.subtext)
+                Text(flare.helpSuggestions.first.map { "\($0.icon) \($0.text)" }
+                     ?? flare.feelings.first.map { "\($0.emoji) \($0.label)" }
+                     ?? flare.color.subtext)
                     .font(.system(size: 12, weight: .medium, design: .rounded))
                     .foregroundStyle(.white.opacity(0.9))
                     .lineLimit(1)
@@ -326,8 +328,15 @@ struct FlareRootView: View {
     private func postLocalNotification(for flare: FlareRecord) {
         let content = UNMutableNotificationContent()
         content.title = "\(flare.color.emoji) \(flare.userName): \(flare.color.displayName)"
+        let helpStr = flare.helpSuggestions.map { "\($0.icon) \($0.text)" }.joined(separator: ", ")
         let feelingsStr = flare.feelings.map { "\($0.emoji) \($0.label)" }.joined(separator: ", ")
-        content.body = feelingsStr.isEmpty ? flare.color.subtext : feelingsStr
+        if !helpStr.isEmpty && !feelingsStr.isEmpty {
+            content.body = "What helps: \(helpStr) • \(feelingsStr)"
+        } else if !helpStr.isEmpty {
+            content.body = "What helps: \(helpStr)"
+        } else {
+            content.body = feelingsStr.isEmpty ? flare.color.subtext : feelingsStr
+        }
         content.sound = .default
         let req = UNNotificationRequest(identifier: "flare_\(flare.id)", content: content, trigger: nil)
         UNUserNotificationCenter.current().add(req)

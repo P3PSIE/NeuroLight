@@ -19,6 +19,7 @@ struct FlareSettingsView: View {
     @State private var copiedNFC: String?
     @State private var showFeelingsEditor = false
     @State private var showFactorsEditor = false
+    @State private var showHelpEditor = false
 
     private var theme: FlareSensoryTheme {
         store.activeTheme(isPlus: subs.isPlus)
@@ -67,6 +68,12 @@ struct FlareSettingsView: View {
             .sheet(isPresented: $showFactorsEditor) {
                 FlareFactorsEditorSheet(store: store, subs: subs) {
                     showFactorsEditor = false
+                }
+                .preferredColorScheme(theme.colorScheme)
+            }
+            .sheet(isPresented: $showHelpEditor) {
+                FlareHelpSuggestionsEditorSheet(store: store, subs: subs) {
+                    showHelpEditor = false
                 }
                 .preferredColorScheme(theme.colorScheme)
             }
@@ -260,9 +267,9 @@ struct FlareSettingsView: View {
         }
     }
 
-    // MARK: - Custom Feelings & Factors
+    // MARK: - Custom Feelings, Factors & What Helps
     private var customizationSection: some View {
-        settingsCard(title: "Customize Feelings & Factors") {
+        settingsCard(title: "Customize Check-In Options") {
             VStack(spacing: 10) {
                 Button {
                     showFeelingsEditor = true
@@ -286,6 +293,23 @@ struct FlareSettingsView: View {
                 } label: {
                     HStack {
                         Text("🎧 Edit & Manage Factors (\(store.factors.count))")
+                            .font(.system(size: 14, weight: .semibold))
+                            .foregroundStyle(theme.textPrimary)
+                        Spacer()
+                        Image(systemName: "chevron.right").foregroundStyle(theme.textSecondary)
+                    }
+                    .padding(12)
+                    .background(theme.background)
+                    .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(theme.border, lineWidth: 1))
+                }
+                .buttonStyle(.plain)
+
+                Button {
+                    showHelpEditor = true
+                } label: {
+                    HStack {
+                        Text("🤝 Edit & Manage What Helps (\(store.helpSuggestions.count))")
                             .font(.system(size: 14, weight: .semibold))
                             .foregroundStyle(theme.textPrimary)
                         Spacer()

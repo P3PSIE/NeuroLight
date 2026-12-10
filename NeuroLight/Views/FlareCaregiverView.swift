@@ -148,6 +148,32 @@ struct FlareCaregiverView: View {
                 }
             }
 
+            if !flare.helpSuggestions.isEmpty {
+                VStack(alignment: .leading, spacing: 7) {
+                    Text("WHAT MIGHT HELP RIGHT NOW")
+                        .font(.system(size: 11, weight: .heavy))
+                        .foregroundStyle(flare.color.tint)
+                    ForEach(flare.helpSuggestions) { item in
+                        HStack(spacing: 8) {
+                            Text(item.icon)
+                                .font(.system(size: 16))
+                            Text(item.text)
+                                .font(.system(size: 14, weight: .bold))
+                                .foregroundStyle(theme.textPrimary)
+                            Spacer(minLength: 0)
+                        }
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 9)
+                        .background(flare.color.tint.opacity(0.16))
+                        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                .stroke(flare.color.tint.opacity(0.45), lineWidth: 1)
+                        )
+                    }
+                }
+            }
+
             if !flare.feelings.isEmpty {
                 VStack(alignment: .leading, spacing: 6) {
                     Text("Feelings:")
@@ -387,6 +413,11 @@ struct FlareCaregiverView: View {
                             Text(item.factors.map(\.text).joined(separator: ", "))
                                 .font(.system(size: 12))
                                 .foregroundStyle(theme.textSecondary)
+                        }
+                        if !item.helpSuggestions.isEmpty {
+                            Text("What helps: " + item.helpSuggestions.map { "\($0.icon) \($0.text)" }.joined(separator: " • "))
+                                .font(.system(size: 12, weight: .semibold))
+                                .foregroundStyle(item.color.tint)
                         }
                         if let note = item.message, !note.isEmpty {
                             Text("“\(note)”")

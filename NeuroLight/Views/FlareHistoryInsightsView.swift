@@ -161,6 +161,17 @@ struct FlareHistoryInsightsView: View {
                     }
                 }
 
+                if !ins.topHelpSuggestions.isEmpty {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("Most Requested Support")
+                            .font(.system(size: 12, weight: .bold, design: .rounded))
+                            .foregroundStyle(theme.textSecondary)
+                        Text(ins.topHelpSuggestions.map { "\($0.0) (\($0.1)×)" }.joined(separator: "  ·  "))
+                            .font(.system(size: 13, weight: .semibold, design: .rounded))
+                            .foregroundStyle(theme.textPrimary)
+                    }
+                }
+
                 if !ins.topFeelings.isEmpty {
                     VStack(alignment: .leading, spacing: 4) {
                         Text("Most Frequent Feelings")
@@ -294,6 +305,12 @@ struct FlareHistoryInsightsView: View {
                 Text("Factors: " + item.factors.map(\.text).joined(separator: ", "))
                     .font(.system(size: 12, weight: .medium, design: .rounded))
                     .foregroundStyle(theme.textSecondary)
+            }
+
+            if !item.helpSuggestions.isEmpty {
+                Text("What helps: " + item.helpSuggestions.map { "\($0.icon) \($0.text)" }.joined(separator: " · "))
+                    .font(.system(size: 12, weight: .semibold, design: .rounded))
+                    .foregroundStyle(item.color.tint)
             }
 
             if let msg = item.message, !msg.isEmpty {

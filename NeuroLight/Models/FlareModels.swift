@@ -298,6 +298,29 @@ struct FlareFactor: Identifiable, Codable, Equatable, Hashable {
     ]
 }
 
+struct FlareHelpSuggestion: Identifiable, Codable, Equatable, Hashable {
+    var id: String
+    var icon: String
+    var text: String
+    var associatedColors: [FlareColor]
+    var isCustom: Bool = false
+
+    static let defaults: [FlareHelpSuggestion] = [
+        FlareHelpSuggestion(id: "h1", icon: "🚪", text: "I need to leave now", associatedColors: [.orange, .red]),
+        FlareHelpSuggestion(id: "h2", icon: "🫧", text: "I need space", associatedColors: [.orange, .red]),
+        FlareHelpSuggestion(id: "h3", icon: "🤫", text: "Quiet company (no talking)", associatedColors: [.orange, .red]),
+        FlareHelpSuggestion(id: "h4", icon: "❓", text: "Please don't ask questions right now", associatedColors: [.orange, .red]),
+        FlareHelpSuggestion(id: "h5", icon: "🫂", text: "A hug / physical comfort", associatedColors: [.orange, .red]),
+        FlareHelpSuggestion(id: "h6", icon: "💬", text: "Reassurance / tell me it's okay", associatedColors: [.orange, .red]),
+        FlareHelpSuggestion(id: "h7", icon: "🎧", text: "Help reducing noise / lights", associatedColors: [.orange, .red]),
+        FlareHelpSuggestion(id: "h8", icon: "💧", text: "Bring water / snack", associatedColors: [.orange, .red]),
+        FlareHelpSuggestion(id: "h9", icon: "🚗", text: "Come find me / pick me up", associatedColors: [.orange, .red]),
+        FlareHelpSuggestion(id: "h10", icon: "📱", text: "Text me instead of talking", associatedColors: [.orange, .red]),
+        FlareHelpSuggestion(id: "h11", icon: "⏸️", text: "Just give me a few minutes", associatedColors: [.orange, .red]),
+        FlareHelpSuggestion(id: "h12", icon: "🧭", text: "Help me make a decision", associatedColors: [.orange, .red])
+    ]
+}
+
 struct FlareReassurance: Identifiable, Codable, Equatable {
     var id: String
     var caregiverId: String?
@@ -320,10 +343,59 @@ struct FlareRecord: Identifiable, Codable, Equatable {
     var color: FlareColor
     var feelings: [FlareFeeling]
     var factors: [FlareFactor]
+    var helpSuggestions: [FlareHelpSuggestion] = []
     var message: String?
     var timestamp: String
     var recipients: [FlareRecipientRef]
     var reassurances: [FlareReassurance]
+
+    enum CodingKeys: String, CodingKey {
+        case id, userId, userName, avatarEmoji, color, feelings, factors, helpSuggestions, message, timestamp, recipients, reassurances
+    }
+
+    init(
+        id: String,
+        userId: String,
+        userName: String,
+        avatarEmoji: String?,
+        color: FlareColor,
+        feelings: [FlareFeeling],
+        factors: [FlareFactor],
+        helpSuggestions: [FlareHelpSuggestion] = [],
+        message: String?,
+        timestamp: String,
+        recipients: [FlareRecipientRef],
+        reassurances: [FlareReassurance]
+    ) {
+        self.id = id
+        self.userId = userId
+        self.userName = userName
+        self.avatarEmoji = avatarEmoji
+        self.color = color
+        self.feelings = feelings
+        self.factors = factors
+        self.helpSuggestions = helpSuggestions
+        self.message = message
+        self.timestamp = timestamp
+        self.recipients = recipients
+        self.reassurances = reassurances
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(String.self, forKey: .id)
+        userId = try c.decode(String.self, forKey: .userId)
+        userName = try c.decode(String.self, forKey: .userName)
+        avatarEmoji = try c.decodeIfPresent(String.self, forKey: .avatarEmoji)
+        color = try c.decode(FlareColor.self, forKey: .color)
+        feelings = try c.decodeIfPresent([FlareFeeling].self, forKey: .feelings) ?? []
+        factors = try c.decodeIfPresent([FlareFactor].self, forKey: .factors) ?? []
+        helpSuggestions = try c.decodeIfPresent([FlareHelpSuggestion].self, forKey: .helpSuggestions) ?? []
+        message = try c.decodeIfPresent(String.self, forKey: .message)
+        timestamp = try c.decode(String.self, forKey: .timestamp)
+        recipients = try c.decodeIfPresent([FlareRecipientRef].self, forKey: .recipients) ?? []
+        reassurances = try c.decodeIfPresent([FlareReassurance].self, forKey: .reassurances) ?? []
+    }
 
     var parsedDate: Date {
         ISO8601DateFormatter().date(from: timestamp) ?? Date()
